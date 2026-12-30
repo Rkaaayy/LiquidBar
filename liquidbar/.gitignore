@@ -1,0 +1,7 @@
+target/
+*.bmp
+*.png
+liquidbar.cfg
+LiquidBar.exe
+LiquidBar-old.exe
+LiquidBar-previous.exe

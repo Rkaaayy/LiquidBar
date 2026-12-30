@@ -1,0 +1,15 @@
+# Build output
+target/
+*.exe
+*.pdb
+
+# Your own pins and settings
+liquidbar.cfg
+
+# Screenshots from testing
+*.bmp
+*.png
+
+# Windows clutter
+Thumbs.db
+desktop.ini
