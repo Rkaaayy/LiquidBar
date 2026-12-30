@@ -22,10 +22,12 @@ pub enum Opt {
     AnySound,
     /// Light under a press, in percent; 0 is off.
     Glow,
+    /// The gear that opens LiquidBar's own menu.
+    Gear,
 }
 
 /// Name in the settings file and default, in the order of `Opt`.
-pub const TABLE: [(&str, u8); 42] = [
+pub const TABLE: [(&str, u8); 43] = [
     ("size", 1), ("glass", 1), ("tint", 0), ("corners", 1), ("hover", 2),
     ("align", 1), ("auto_hide", 0),
     ("combine", 1), ("labels", 0), ("previews", 1), ("flash", 1), ("which_windows", 0), ("multi_click", 0), ("end_task", 1), ("app_scroll", 1),
@@ -35,7 +37,7 @@ pub const TABLE: [(&str, u8); 42] = [
     ("scroll_volume", 1), ("game_key", 2),
     ("edge", 0), ("clipboard", 1), ("timer", 1), ("rest_button", 0),
     ("oled_care", 0), ("oled_shift", 1), ("oled_dim", 1), ("oled_idle", 2),
-    ("any_sound", 1), ("glow_level", 70),
+    ("any_sound", 1), ("glow_level", 70), ("menu_button", 1),
 ];
 
 #[derive(Clone, PartialEq)]
@@ -89,7 +91,7 @@ mod tests {
     use super::*;
     #[test]
     fn table_matches_enum_and_survives_a_round_trip() {
-        assert_eq!(Opt::Glow as usize, TABLE.len() - 1);
+        assert_eq!(Opt::Gear as usize, TABLE.len() - 1);
         for (o, name) in [(Opt::Align, "align"), (Opt::Search, "search"), (Opt::Seconds, "seconds"), (Opt::Scroll, "scroll_volume"), (Opt::Care, "oled_care")] {
             assert_eq!(TABLE[o as usize].0, name);
         }

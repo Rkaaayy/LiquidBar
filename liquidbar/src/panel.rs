@@ -1043,6 +1043,7 @@ fn page(tab: u8, info: &Info) -> Vec<Row> {
             sw("Keep awake", "One click stops your PC from sleeping", Opt::Awake),
             sw("Rest this screen", "Turns one display black until you move there", Opt::Rest),
             sw("Task Manager", "", Opt::Task),
+            sw("LiquidBar menu", "When hidden, right-click the bar instead", Opt::Gear),
             sw("Show desktop", "", Opt::Desktop),
             sw("Now playing", "", Opt::Island),
             sw("Now playing: any app with sound", "Also those that don't tell Windows what they play", Opt::AnySound),
