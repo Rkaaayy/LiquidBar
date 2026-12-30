@@ -1067,6 +1067,13 @@ impl Bar {
         glow::level(self.cfg.opts.get(Opt::Glow), self.info.hdr == Some(true), self.white)
     }
 
+    fn panel_spot(&self, x: f32, y: f32) -> glow::Spot {
+        let (area, round) = self.panel.glass_at();
+        let (s, level) = (self.panel.s, self.glow_level());
+        let m = 18.0 * s;
+        glow::Spot { on: self.panel.hwnd, area, round, x: area.left as f32 - m + x, y: area.top as f32 - m + y, s, level }
+    }
+
     /// Lights up the piece of glass at a point of the bar.
     fn glow(&self, x: f32, y: f32) {
         let s = self.s;
@@ -1478,16 +1485,16 @@ impl Bar {
                 self.panel.cursor = Some((x, y));
                 self.panel.pressed = self.panel.hit(x, y);
                 if self.panel.pressed != Act::None {
-                    let (area, round) = self.panel.glass_at();
-                    let (s, level) = (self.panel.s, self.glow_level());
-                    let m = 18.0 * s;
-                    glow::press(glow::Spot { on: self.panel.hwnd, area, round, x: area.left as f32 - m + x, y: area.top as f32 - m + y, s, level });
+                    glow::press(self.panel_spot(x, y));
                 }
                 let held = self.panel.pressed.clone();
                 self.slide(&held, x);
             }
             PanelEvent::Up(x, y) => {
                 let was = std::mem::replace(&mut self.panel.pressed, Act::None);
+                if was == Act::GlowLevel {
+                    self.save_opts(self.cfg.opts.clone()); // once, not at every step
+                }
                 if was != Act::None && was == self.panel.hit(x, y) {
                     let more = self.act(was);
                     glow::release(!self.panel.is_open());
@@ -1561,6 +1568,14 @@ impl Bar {
                     m.2 = v;
                 }
             }
+            Act::GlowLevel => {
+                self.cfg.opts.set(Opt::Glow, (v * 100.0).round() as u8);
+                self.info.opts = self.cfg.opts.clone();
+                // Shows what the setting means while it is dragged.
+                if let (true, Some((x, y))) = (self.motion, self.panel.cursor) {
+                    glow::retune(self.panel_spot(x, y));
+                }
+            }
             Act::Bright => {
                 self.info.bright = Some(v);
                 self.job(Job::SetBrightness(v, self.middle()));
@@ -1576,7 +1591,7 @@ impl Bar {
         };
         match a {
             // These leave the panel open
-            Act::None | Act::Volume | Act::Bright | Act::AppVol(_) => return true,
+            Act::None | Act::Volume | Act::Bright | Act::AppVol(_) | Act::GlowLevel => return true,
             Act::Set(o, v) => {
                 let mut new = self.cfg.opts.clone();
                 new.set(o, v);

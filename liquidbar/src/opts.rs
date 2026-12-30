@@ -20,7 +20,7 @@ pub enum Opt {
     Care, Drift, Dim, IdleHide,
     // apps that play sound without telling Windows what
     AnySound,
-    /// Light under a press: off, gentle, bright.
+    /// Light under a press, in percent; 0 is off.
     Glow,
 }
 
@@ -35,7 +35,7 @@ pub const TABLE: [(&str, u8); 42] = [
     ("scroll_volume", 1), ("game_key", 2),
     ("edge", 0), ("clipboard", 1), ("timer", 1), ("rest_button", 0),
     ("oled_care", 0), ("oled_shift", 1), ("oled_dim", 1), ("oled_idle", 2),
-    ("any_sound", 1), ("glow", 2),
+    ("any_sound", 1), ("glow_level", 70),
 ];
 
 #[derive(Clone, PartialEq)]
@@ -57,6 +57,11 @@ impl Opts {
         self.0[o as usize] = v;
     }
     pub fn read(&mut self, key: &str, v: &str) {
+        // Was a choice of off, gentle and bright before it became a slider.
+        if key == "glow" {
+            let old = v.trim().parse().unwrap_or(2usize);
+            return self.set(Opt::Glow, [0, 32, 70][old.min(2)]);
+        }
         if let (Some(i), Ok(v)) = (TABLE.iter().position(|t| t.0 == key), v.trim().parse()) {
             self.0[i] = v;
         }
@@ -99,5 +104,14 @@ mod tests {
         assert!(a == b);
         b.read("tint", "300"); // nonsense is ignored
         assert!(a == b);
+    }
+
+    #[test]
+    fn old_glow_choice_carries_over() {
+        for (old, now) in [("0", 0), ("1", 32), ("2", 70)] {
+            let mut o = Opts::default();
+            o.read("glow", old);
+            assert_eq!(o.get(Opt::Glow), now);
+        }
     }
 }

@@ -38,6 +38,7 @@ pub enum Act {
     Sound,
     Device(String),
     AppVol(String),
+    GlowLevel,
     Settings,
     Set(Opt, u8),
     Tab(u8),
@@ -996,6 +997,7 @@ enum Row {
     Switch(&'static str, &'static str, Act, bool),
     Pick(&'static str, &'static str, Opt, &'static [&'static str]),
     Colours(&'static str),
+    Slider(&'static str, &'static str, char, f32, Act),
     Button(&'static str, char, Act),
 }
 
@@ -1012,7 +1014,7 @@ fn page(tab: u8, info: &Info) -> Vec<Row> {
             Pick("Glass", "How much shows through", Opt::Glass, &["Clear", "Normal", "Frosted", "Solid"]),
             Colours("Colour"),
             Pick("Corners", "", Opt::Corners, &["Soft", "Normal", "Round"]),
-            Pick("Glow on click", if info.hdr == Some(true) { "Brighter than white in HDR" } else { "" }, Opt::Glow, &["Off", "Gentle", "Bright"]),
+            Slider("Glow on click", if info.hdr == Some(true) { "HDR intensity, 0 is off" } else { "Intensity, 0 is off" }, '\u{E706}', o.get(Opt::Glow) as f32 / 100.0, Act::GlowLevel),
             Pick("Icon lift on hover", "", Opt::Hover, &["Off", "Gentle", "Full"]),
             sw("Hide the bar automatically", "Touch the screen edge to bring it back", Opt::AutoHide),
         ],
@@ -1104,6 +1106,11 @@ fn settings(ui: &mut Ui, info: &Info, r: Rc4, tab: u8, scroll: f32) -> f32 {
                 ui.zone(Rc4 { x, y, w, h: 52.0 * s }, 16.0, act);
                 label(ui, y, t, sub, w - 90.0 * s);
                 knob(ui, x + w - 10.0 * s, y + 26.0 * s, on);
+                y += 52.0 * s;
+            }
+            Row::Slider(t, sub, g, v, act) => {
+                label(ui, y, t, sub, 170.0 * s);
+                ui.slider(Rc4 { x: x + 184.0 * s, y: y + 10.0 * s, w: w - 234.0 * s, h: 32.0 * s }, g, v, act);
                 y += 52.0 * s;
             }
             Row::Pick(t, sub, o, names) => {

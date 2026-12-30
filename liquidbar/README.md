@@ -21,7 +21,7 @@ A small liquid-glass taskbar for Windows 11, in Rust. Painted on the CPU, no web
 
 Right-click an empty part of the bar for the **Start with Windows** slider, **LiquidBar settings** and **Quit**. With the slider off, Windows starts with its own taskbar. Settings has five pages:
 
-- **Look:** glow on click (off, gentle, bright), size, screen edge (bottom or top), position (left, centre, right, apart), glass, colour, corners, icon lift, auto-hide
+- **Look:** glow on click (0 to 100, 0 is off), size, screen edge (bottom or top), position (left, centre, right, apart), glass, colour, corners, icon lift, auto-hide
 - **Apps:** combine windows, names, previews, what a click does, which display lists what, volume by scrolling, attention, End task
 - **Buttons:** every button can be hidden, and the island limited to apps that report what they play. Off at first: search, task view, widgets, network speed, keep awake, seconds
 - **OLED:** burn-in protection, see below
