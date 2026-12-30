@@ -1,5 +1,5 @@
 # Builds LiquidBar.exe from the code in this repository.
-# Pushing a tag such as v1.0.2 also prepares a draft release with the exe attached.
+# Pushing a tag such as v1.0.2 also prepares a release with the exe attached.
 name: Build
 
 on:
@@ -61,7 +61,7 @@ jobs:
         with:
           name: LiquidBar
 
-      - name: Draft the release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -70,5 +70,5 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "::notice::$TAG already has a release, so it was left as it is."
           else
-            gh release create "$TAG" LiquidBar.exe --draft --verify-tag --generate-notes --title "LiquidBar ${TAG#v}"
+            gh release create "$TAG" LiquidBar.exe --latest --verify-tag --generate-notes --title "LiquidBar ${TAG#v}"
           fi
