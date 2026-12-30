@@ -106,11 +106,12 @@ impl Ear {
 /// What can be said about a program that only makes sound.
 fn plain(exe: &str, muted: bool, old: Option<&Now>) -> Now {
     let old = old.filter(|o| o.plain && o.source == exe);
-    let name = old.map_or_else(|| apps::display_name(exe, exe), |o| o.artist.clone());
+    let target = if old.is_some() { String::new() } else { apps::target_of(exe) };
+    let name = old.map_or_else(|| apps::display_name(&target, exe), |o| o.artist.clone());
     let title = Some(apps::title_of(exe)).filter(|t| !t.is_empty()).unwrap_or_else(|| name.clone());
     let (art, accent) = match old {
         Some(o) => (o.art.clone(), o.accent),
-        None => apps::icon_sized(exe, 128).map_or((None, [1.0; 3]), |m| {
+        None => apps::icon_sized(&target, 128).map_or((None, [1.0; 3]), |m| {
             let a = accent(&m.0[0].1);
             (Some(Arc::new(m)), a)
         }),
