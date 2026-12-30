@@ -43,6 +43,7 @@ pub enum Act {
     Set(Opt, u8),
     Tab(u8),
     Defaults,
+    Update,
     EndTask,
     Clip(String),
     DropClip(String),
@@ -1007,6 +1008,8 @@ enum Row {
     Colours(&'static str),
     Slider(&'static str, &'static str, char, f32, Act),
     Button(&'static str, char, Act),
+    /// How updating is getting on, and the button for it.
+    Update,
 }
 
 /// The rows of one settings page.
@@ -1075,6 +1078,9 @@ fn page(tab: u8, info: &Info) -> Vec<Row> {
             sw("Scroll on the bar to change volume", "", Opt::Scroll),
             Switch("Replace the Windows taskbar", "", Act::ToggleReplace, info.general[0]),
             Switch("Show on all displays", "", Act::ToggleAll, info.general[1]),
+            Head("Updates"),
+            Update,
+            sw("Update automatically", "Checks daily, and restarts LiquidBar while you're away", Opt::AutoUpdate),
             Head("LiquidBar"),
             Button("Reset look and buttons to defaults", '\u{E72C}', Act::Defaults),
             Button("Windows taskbar settings", '\u{E713}', Act::Run("ms-settings:taskbar".into())),
@@ -1146,6 +1152,15 @@ fn settings(ui: &mut Ui, info: &Info, r: Rc4, tab: u8, scroll: f32) -> f32 {
                     }
                     ui.zone(Rc4 { x: cx - step / 2.0, y: cy - 17.0 * s, w: step, h: 34.0 * s }, 17.0, Act::Set(Opt::Tint, i as u8));
                 }
+                y += 52.0 * s;
+            }
+            Row::Update => {
+                let (t, sub, click) = crate::update::row();
+                if click {
+                    ui.zone(Rc4 { x, y, w, h: 52.0 * s }, 16.0, Act::Update);
+                }
+                label(ui, y, &t, &sub, w - 60.0 * s);
+                ui.glyph(x + w - 30.0 * s, y + 26.0 * s, '\u{E896}', 15.0, WHITE.a(if click { 0.9 } else { 0.4 }));
                 y += 52.0 * s;
             }
             Row::Button(t, g, act) => {

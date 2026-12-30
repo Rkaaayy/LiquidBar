@@ -23,6 +23,7 @@ mod sys;
 mod text;
 mod timer;
 mod tray;
+mod update;
 mod wic;
 mod wifi;
 mod work;
@@ -272,6 +273,9 @@ fn main() {
         }
 
         TEST.store(std::env::var_os("LIQUIDBAR_TEST").is_some(), Relaxed);
+        if let Some(pid) = val("--after") {
+            update::after(&pid);
+        }
         let class = text::wide(&sys::instance_name());
         let class = PCWSTR(class.as_ptr());
         let _one = CreateMutexW(None, true, class);
@@ -354,10 +358,16 @@ fn main() {
             if second.elapsed() >= Duration::from_secs(1) {
                 second = Instant::now();
                 tray::tick();
+                update::tick(auto(&bars));
                 if timer::rings() {
                     sys::alarm();
                     queue_all(Event::Repaint);
                 }
+            }
+            // Not in the middle of a film, a countdown or while kept awake.
+            let away = || pretend("update") || sys::idle() >= 300 && timer::state().is_none() && !bar::awake() && !bars.iter().any(|b| b.0.is_hidden());
+            if update::restart(auto(&bars), away) {
+                break 'run;
             }
             tray::run(bars.iter().any(|b| b.0.replacing()), inst);
             let now = Instant::now();
@@ -395,6 +405,10 @@ fn wanted() -> Vec<sys::Monitor> {
 }
 
 type Strip = (Bar, HWND, HWND);
+
+fn auto(bars: &[Strip]) -> bool {
+    bars.first().is_some_and(|b| b.0.auto_update())
+}
 
 unsafe fn build(inst: HINSTANCE) -> Vec<Strip> {
     let mut v = vec![];
