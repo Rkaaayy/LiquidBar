@@ -9,6 +9,7 @@ liquidbar.cfg
 # Screenshots from testing
 *.bmp
 *.png
+!docs/images/*.png
 
 # Windows clutter
 Thumbs.db
