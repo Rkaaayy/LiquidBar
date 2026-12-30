@@ -1002,11 +1002,7 @@ impl Bar {
         };
         match h {
             Hit::Dock(i) => self.click_app(i),
-            Hit::Mute => {
-                if let Some(a) = &self.audio {
-                    a.toggle_mute();
-                }
-            }
+            Hit::Mute => return self.toggle("sound"),
             Hit::Net | Hit::Battery => return self.toggle("quick"),
             Hit::Tray => return self.toggle("tray"),
             Hit::TrayIcon(k) => tray::press(k, tray::Press::Left),
@@ -1174,8 +1170,10 @@ impl Bar {
                     w => format!("{}  ·  {} windows", it.name, w.len()),
                 }
             }
-            Hit::Mute | Hit::Slider if self.muted => "Muted".into(),
-            Hit::Mute | Hit::Slider => format!("Volume {}%", (self.vol.t * 100.0).round()),
+            Hit::Mute if self.muted => "Sound  ·  Muted".into(),
+            Hit::Mute => "Sound".into(),
+            Hit::Slider if self.muted => "Muted".into(),
+            Hit::Slider => format!("Volume {}%", (self.vol.t * 100.0).round()),
             Hit::Net => "Quick settings".into(),
             Hit::Tray => "More icons".into(),
             Hit::TrayIcon(k) => {
@@ -1304,6 +1302,7 @@ impl Bar {
                 self.main_menu(x);
             }
             "timer" => self.open(View::Timer, key, mid(Hit::Timer), 10.0),
+            "sound" => self.open_sound(key, mid(Hit::Mute)),
             "tray" => {
                 let rest = self.trays[self.front()..].to_vec();
                 self.open(View::Tray(rest), key, mid(Hit::Tray), 10.0);
@@ -1401,6 +1400,12 @@ impl Bar {
             self.info.mixer = a.apps();
         }
         self.panel.dirty = true;
+    }
+
+    fn open_sound(&mut self, key: &str, x: f32) {
+        self.read_devices();
+        let rows = self.info.outs.len().max(1) + self.info.mics.len().max(1) + self.info.mixer.len() + 1;
+        self.open(View::Sound(rows), key, x, 10.0);
     }
 
     fn open_networks(&mut self) {
@@ -1699,10 +1704,8 @@ impl Bar {
                 return true;
             }
             Act::Sound => {
-                self.read_devices();
-                let rows = self.info.outs.len().max(1) + self.info.mics.len().max(1) + self.info.mixer.len() + 1;
                 let x = self.lay.widgets.iter().find(|w| w.0 == Hit::Net).map_or(0.0, |w| w.1.x + w.1.w / 2.0);
-                self.open(View::Sound(rows), "quick", x, 10.0);
+                self.open_sound("quick", x);
                 return true;
             }
             Act::Device(id) => {
