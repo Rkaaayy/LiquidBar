@@ -9,7 +9,7 @@ A small liquid-glass taskbar for Windows 11, in Rust. Painted on the CPU, no web
 | Drag a file onto an app | Hold for half a second to bring its window up, or let go on the icon to open the file with that app (not Store apps or File Explorer) |
 | Right-click an app | Its recent files and tasks, pin, close |
 | Island | Appears while something plays. Apps that don't tell Windows what they play are found by their sound: those show the window title and a mute button only. Hover for progress, previous / play / next; click it to jump to the player |
-| Volume | Drag, or scroll anywhere on the bar. Click the speaker to mute |
+| Volume | Drag, or scroll anywhere on the bar. Click the speaker to mute or unmute, and to pick the output, microphone and volume per app |
 | Network, battery (Win+A) | Quick Settings: Wi-Fi, Bluetooth, dark mode, volume, brightness. **Networks** joins a Wi-Fi network, **Sound** picks the output and microphone |
 | Arrow and small icons | System tray. Icons you set to always show in Windows sit on the bar, the rest are behind the arrow. Left and right click work as usual |
 | HDR | Turns HDR on or off for the monitor that bar is on. Bright means on. Hidden if the monitor has no HDR |

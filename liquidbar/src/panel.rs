@@ -300,7 +300,7 @@ impl Panel {
             View::Start => (644.0, room.1.min(700.0)),
             View::Quick => (364.0, 392.0),
             View::Networks => (364.0, 470.0),
-            View::Sound(n) => (364.0, (144.0 + 48.0 * *n as f32).min(600.0)),
+            View::Sound(n) => (364.0, (194.0 + 48.0 * *n as f32).min(650.0)),
             View::Tray(v) => (4.0 * 84.0 + 24.0, v.len().div_ceil(4) as f32 * 78.0 + 24.0),
             View::Clips => (380.0, 460.0),
             View::Timer => (300.0, 306.0),
@@ -515,7 +515,7 @@ impl Panel {
                 let f = Form { pick: self.pick.as_deref(), busy: self.busy.as_deref(), status: &self.status, pass: &self.query, reveal: self.reveal };
                 self.max_scroll = networks(&mut ui, info, r, &f, self.scroll.x);
             }
-            View::Sound(_) => self.max_scroll = sound(&mut ui, info, r, &self.status, self.scroll.x),
+            View::Sound(_) => self.max_scroll = sound(&mut ui, info, r, self.key == "quick", &self.status, self.scroll.x),
             View::Tray(v) => {
                 for (i, t) in v.iter().enumerate() {
                     let (x, y) = (r.x + (12.0 + (i % 4) as f32 * 84.0) * s, r.y + (12.0 + (i / 4) as f32 * 78.0) * s);
@@ -927,22 +927,30 @@ struct Form<'a> {
 }
 
 /// Back button, title, and the way to the matching Windows Settings page.
-fn header(ui: &mut Ui, r: Rc4, title: &str, more: &str, uri: &str) {
+/// `back`: whether it was reached from Quick Settings, and can go back there.
+fn header(ui: &mut Ui, r: Rc4, back: bool, title: &str, more: &str, uri: &str) {
     let s = ui.s;
     let hy = r.y + 32.0 * s;
-    ui.zone(Rc4 { x: r.x + 12.0 * s, y: hy - 17.0 * s, w: 34.0 * s, h: 34.0 * s }, 17.0, Act::Back);
-    ui.glyph(r.x + 29.0 * s, hy, '\u{E72B}', 13.0, WHITE);
-    ui.text(r.x + 54.0 * s, hy, title, 15.0, 600, 160.0 * s, 1.0);
+    if back {
+        ui.zone(Rc4 { x: r.x + 12.0 * s, y: hy - 17.0 * s, w: 34.0 * s, h: 34.0 * s }, 17.0, Act::Back);
+        ui.glyph(r.x + 29.0 * s, hy, '\u{E72B}', 13.0, WHITE);
+    }
+    ui.text(r.x + if back { 54.0 } else { 24.0 } * s, hy, title, 15.0, 600, 160.0 * s, 1.0);
     let z = Rc4 { x: r.x + r.w - 122.0 * s, y: hy - 16.0 * s, w: 106.0 * s, h: 32.0 * s };
     ui.zone(z, 16.0, Act::Run(uri.into()));
     ui.centred(z.x + z.w / 2.0, hy, more, 12.0, 500, z.w, 0.85);
 }
 
 /// Sound outputs and microphones to pick from. Returns the scroll range.
-fn sound(ui: &mut Ui, info: &mut Info, r: Rc4, status: &str, scroll: f32) -> f32 {
+fn sound(ui: &mut Ui, info: &mut Info, r: Rc4, back: bool, status: &str, scroll: f32) -> f32 {
     let s = ui.s;
-    header(ui, r, "Sound", "Sound settings", "ms-settings:sound");
-    let (top, bottom) = (r.y + 56.0 * s, r.y + r.h - 12.0 * s);
+    header(ui, r, back, "Sound", "Sound settings", "ms-settings:sound");
+    let m = Rc4 { x: r.x + 16.0 * s, y: r.y + 58.0 * s, w: r.w - 32.0 * s, h: 40.0 * s };
+    ui.c.rrect(m.x, m.y, m.w, m.h, m.h / 2.0, if info.muted { BLUE } else { WHITE.a(0.10) });
+    ui.zone(m, 20.0, Act::Mute);
+    ui.glyph(m.x + 22.0 * s, m.y + m.h / 2.0, if info.muted { '\u{E74F}' } else { '\u{E995}' }, 15.0, WHITE);
+    ui.text(m.x + 44.0 * s, m.y + m.h / 2.0, if info.muted { "Unmute" } else { "Mute" }, 13.0, 600, m.w - 60.0 * s, 1.0);
+    let (top, bottom) = (r.y + 106.0 * s, r.y + r.h - 12.0 * s);
     ui.c.clip = [top as i32, bottom as i32];
     let mut y = top - scroll;
     for (title, list, none, g) in [
@@ -1169,7 +1177,7 @@ fn segments(ui: &mut Ui, r: Rc4, names: &[&str], at: usize, act: &dyn Fn(usize) 
 /// Nearby Wi-Fi networks. Returns the scroll range.
 fn networks(ui: &mut Ui, info: &mut Info, r: Rc4, f: &Form, scroll: f32) -> f32 {
     let s = ui.s;
-    header(ui, r, "Wi-Fi", "Wi-Fi settings", "ms-settings:network-wifi");
+    header(ui, r, true, "Wi-Fi", "Wi-Fi settings", "ms-settings:network-wifi");
 
     let (top, bottom) = (r.y + 58.0 * s, r.y + r.h - 14.0 * s);
     let mid = (top + bottom) / 2.0;
