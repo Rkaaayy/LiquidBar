@@ -65,6 +65,7 @@ pub enum PanelEvent {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
+    Gear,
     Clip,
     Timer,
     Rest,
@@ -1015,6 +1016,7 @@ impl Bar {
             }
             Hit::Clock => return self.toggle("calendar"),
             Hit::Search => return self.toggle("start"),
+            Hit::Gear => return self.toggle("main"),
             Hit::Clip => return self.toggle("clip"),
             Hit::Timer => {
                 if timer::state().is_some_and(|t| t.0 == 0) {
@@ -1065,6 +1067,13 @@ impl Bar {
             return 0.0;
         }
         glow::level(self.cfg.opts.get(Opt::Glow), self.info.hdr == Some(true), self.white)
+    }
+
+    fn panel_spot(&self, x: f32, y: f32) -> glow::Spot {
+        let (area, round) = self.panel.glass_at();
+        let (s, level) = (self.panel.s, self.glow_level());
+        let m = 18.0 * s;
+        glow::Spot { on: self.panel.hwnd, area, round, x: area.left as f32 - m + x, y: area.top as f32 - m + y, s, level }
     }
 
     /// Lights up the piece of glass at a point of the bar.
@@ -1184,6 +1193,7 @@ impl Bar {
             ),
             Hit::Clock => "Notifications and calendar".into(),
             Hit::Search => "Search".into(),
+            Hit::Gear => "LiquidBar menu and settings".into(),
             Hit::Clip => "Clipboard history".into(),
             Hit::Timer => match timer::state() {
                 Some((0, ..)) => "Time's up  ·  click to stop".into(),
@@ -1285,6 +1295,10 @@ impl Bar {
                 self.info.clips_loaded = false;
                 self.open(View::Clips, key, mid(Hit::Clip), 10.0);
                 self.job(Job::Clips); // Windows answers only the program in front
+            }
+            "main" => {
+                let x = mid(Hit::Gear);
+                self.main_menu(x);
             }
             "timer" => self.open(View::Timer, key, mid(Hit::Timer), 10.0),
             "tray" => {
@@ -1478,16 +1492,16 @@ impl Bar {
                 self.panel.cursor = Some((x, y));
                 self.panel.pressed = self.panel.hit(x, y);
                 if self.panel.pressed != Act::None {
-                    let (area, round) = self.panel.glass_at();
-                    let (s, level) = (self.panel.s, self.glow_level());
-                    let m = 18.0 * s;
-                    glow::press(glow::Spot { on: self.panel.hwnd, area, round, x: area.left as f32 - m + x, y: area.top as f32 - m + y, s, level });
+                    glow::press(self.panel_spot(x, y));
                 }
                 let held = self.panel.pressed.clone();
                 self.slide(&held, x);
             }
             PanelEvent::Up(x, y) => {
                 let was = std::mem::replace(&mut self.panel.pressed, Act::None);
+                if was == Act::GlowLevel {
+                    self.save_opts(self.cfg.opts.clone()); // once, not at every step
+                }
                 if was != Act::None && was == self.panel.hit(x, y) {
                     let more = self.act(was);
                     glow::release(!self.panel.is_open());
@@ -1561,6 +1575,14 @@ impl Bar {
                     m.2 = v;
                 }
             }
+            Act::GlowLevel => {
+                self.cfg.opts.set(Opt::Glow, (v * 100.0).round() as u8);
+                self.info.opts = self.cfg.opts.clone();
+                // Shows what the setting means while it is dragged.
+                if let (true, Some((x, y))) = (self.motion, self.panel.cursor) {
+                    glow::retune(self.panel_spot(x, y));
+                }
+            }
             Act::Bright => {
                 self.info.bright = Some(v);
                 self.job(Job::SetBrightness(v, self.middle()));
@@ -1576,7 +1598,7 @@ impl Bar {
         };
         match a {
             // These leave the panel open
-            Act::None | Act::Volume | Act::Bright | Act::AppVol(_) => return true,
+            Act::None | Act::Volume | Act::Bright | Act::AppVol(_) | Act::GlowLevel => return true,
             Act::Set(o, v) => {
                 let mut new = self.cfg.opts.clone();
                 new.set(o, v);
@@ -1825,16 +1847,28 @@ impl Bar {
             let ax = it.x;
             self.open(View::Menu(v), "menu", ax, 10.0);
         } else {
-            v.push(item("Task Manager", '\u{E9D9}', Act::Run("taskmgr.exe".into())));
-            v.push(item("Show desktop", '\u{E8FC}', Act::Key('D')));
-            v.push(item("Windows settings", '\u{E713}', Act::Run("ms-settings:".into())));
-            v.push(Entry::Line);
-            v.push(Entry::Startup);
-            self.settings_state();
-            v.push(item("LiquidBar settings", '\u{E771}', Act::Settings));
-            v.push(item("Quit LiquidBar", '\u{E711}', Act::Quit));
-            self.open(View::Menu(v), "menu", x, 10.0);
+            self.main_menu(x);
         }
+    }
+
+    /// LiquidBar's own menu: from its button, or a right click on free space.
+    fn main_menu(&mut self, x: f32) {
+        let item = |label: &str, g: char, act: Act| Entry::Item { label: label.into(), icon: Icon::Glyph(g), act, on: false };
+        self.settings_state();
+        let v = vec![
+            item("LiquidBar settings", '\u{E771}', Act::Settings),
+            Entry::Startup,
+            Entry::Line,
+            Entry::Head("Screen".into()),
+            item("Rest this screen", '\u{E708}', Act::Rest),
+            Entry::Line,
+            item("Task Manager", '\u{E9D9}', Act::Run("taskmgr.exe".into())),
+            item("Show desktop", '\u{E8FC}', Act::Key('D')),
+            item("Windows settings", '\u{E713}', Act::Run("ms-settings:".into())),
+            Entry::Line,
+            item("Quit LiquidBar", '\u{E711}', Act::Quit),
+        ];
+        self.open(View::Menu(v), "main", x, 10.0);
     }
 
     /// Tell the window procedure where each window's icon is, for the
@@ -2158,7 +2192,7 @@ impl Bar {
         if on(Opt::Hdr) && self.info.hdr.is_some() {
             parts.push((Hit::Hdr, 50.0 * s));
         }
-        for (o, h, w) in [(Opt::Rest, Hit::Rest, 36.0 * s), (Opt::Awake, Hit::Awake, 36.0 * s), (Opt::Task, Hit::Task, 40.0 * s), (Opt::Clock, Hit::Clock, clock_w), (Opt::Desktop, Hit::Desktop, 18.0 * s)] {
+        for (o, h, w) in [(Opt::Rest, Hit::Rest, 36.0 * s), (Opt::Awake, Hit::Awake, 36.0 * s), (Opt::Task, Hit::Task, 40.0 * s), (Opt::Clock, Hit::Clock, clock_w), (Opt::Gear, Hit::Gear, 36.0 * s), (Opt::Desktop, Hit::Desktop, 18.0 * s)] {
             if on(o) {
                 parts.push((h, w));
             }
@@ -2394,7 +2428,7 @@ impl Bar {
         let c = &mut self.canvas;
         for (h, r) in &self.lay.widgets {
             let mid = r.x + r.w / 2.0;
-            let button = matches!(h, Hit::Clip | Hit::Timer | Hit::Rest | Hit::Search | Hit::TaskView | Hit::Widgets | Hit::Speed | Hit::Awake | Hit::Mute | Hit::Tray | Hit::TrayIcon(_) | Hit::Net | Hit::Battery | Hit::Task | Hit::Clock);
+            let button = matches!(h, Hit::Gear | Hit::Clip | Hit::Timer | Hit::Rest | Hit::Search | Hit::TaskView | Hit::Widgets | Hit::Speed | Hit::Awake | Hit::Mute | Hit::Tray | Hit::TrayIcon(_) | Hit::Net | Hit::Battery | Hit::Task | Hit::Clock);
             if button && *h == over {
                 let a = if self.pressed == *h { 0.26 } else { 0.14 };
                 c.rrect(r.x + s, cy - 20.0 * s, r.w - 2.0 * s, 40.0 * s, 14.0 * s, fg.a(a));
@@ -2408,8 +2442,9 @@ impl Bar {
                     let m = self.text.get(&if left == 0 { "Done".into() } else { timer::text(left) }, 12.0 * s, 600, 60.0 * s);
                     c.mask(&m, r.x + 24.0 * s, cy - m.h as f32 / 2.0, col);
                 }
-                Hit::Clip | Hit::Timer | Hit::Rest | Hit::Search | Hit::TaskView | Hit::Widgets => {
+                Hit::Gear | Hit::Clip | Hit::Timer | Hit::Rest | Hit::Search | Hit::TaskView | Hit::Widgets => {
                     let g = match h {
+                        Hit::Gear => '\u{E713}',
                         Hit::Search => '\u{E721}',
                         Hit::Clip => '\u{F0E3}',
                         Hit::Timer => '\u{E916}',

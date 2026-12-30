@@ -54,15 +54,10 @@ pub struct Spot {
     pub level: f32,
 }
 
-/// Brightest point for a display: its white, and how far beyond with HDR.
-pub fn level(setting: usize, hdr: bool, white: f32) -> f32 {
-    match (setting, hdr) {
-        (0, _) => 0.0,
-        (1, true) => white * 1.2,
-        (_, true) => white * 2.6,
-        (1, false) => 0.35,
-        (_, false) => 0.65,
-    }
+/// Brightest point for a display. In HDR the full setting goes to 3.7 times
+/// its white; elsewhere nothing is brighter than white.
+pub fn level(percent: usize, hdr: bool, white: f32) -> f32 {
+    percent.min(100) as f32 / 100.0 * if hdr { white * 3.7 } else { 0.93 }
 }
 
 /// The half float for a value of zero or more.
@@ -163,14 +158,19 @@ impl Glow {
         self.light.SetOffsetY2(y - self.origin.y as f32 - N as f32 / 2.0)
     }
 
-    unsafe fn press(&mut self, p: &Spot) -> Result<()> {
-        if self.level != p.level {
-            let px = picture(p.level);
+    unsafe fn paint(&mut self, level: f32) -> Result<()> {
+        if self.level != level {
+            let px = picture(level);
             let to: ID3D11Texture2D = self.chain.GetBuffer(0)?;
             self.ctx.UpdateSubresource(&to, 0, None, px.as_ptr() as _, N as u32 * 8, 0);
             self.chain.Present(0, DXGI_PRESENT(0)).ok()?;
-            self.level = p.level;
+            self.level = level;
         }
+        Ok(())
+    }
+
+    unsafe fn press(&mut self, p: &Spot) -> Result<()> {
+        self.paint(p.level)?;
         let a = p.area;
         self.origin = POINT { x: a.left, y: a.top };
         self.size = 240.0 * p.s / N as f32;
@@ -231,9 +231,24 @@ pub fn warm() {
 }
 
 pub fn press(p: Spot) {
-    if p.level <= 0.0 {
-        return;
+    if p.level > 0.0 {
+        show(p);
     }
+}
+
+/// Changes the brightness of the light being held, for its slider.
+pub fn retune(p: Spot) {
+    if !HELD.get() {
+        return show(p);
+    }
+    GLOW.with(|g| {
+        if let Some(g) = g.borrow_mut().as_mut() {
+            let _ = unsafe { g.paint(p.level) };
+        }
+    });
+}
+
+fn show(p: Spot) {
     warm();
     let ok = GLOW.with(|g| g.borrow_mut().as_mut().map(|g| unsafe { g.press(&p) }));
     HELD.set(matches!(ok, Some(Ok(()))));
@@ -302,6 +317,14 @@ mod tests {
         for (v, h) in [(0.0, 0), (1.0, 0x3c00), (0.5, 0x3800), (6.5, 0x4680), (-1.0, 0), (1e9, 0x7bff)] {
             assert_eq!(half(v), h, "{v}");
         }
+    }
+
+    #[test]
+    fn intensity() {
+        assert_eq!(level(0, true, 2.5), 0.0);
+        assert!(level(100, true, 2.5) > 2.5 * 3.0); // well beyond white
+        assert!((1..=100).all(|p| level(p, true, 2.5) > level(p - 1, true, 2.5)));
+        assert!(level(100, false, 2.5) < 1.0);
     }
 
     #[test]

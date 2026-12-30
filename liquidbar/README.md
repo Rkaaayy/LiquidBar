@@ -17,11 +17,12 @@ A small liquid-glass taskbar for Windows 11, in Rust. Painted on the CPU, no web
 | Clipboard | Windows' own clipboard history. Click an entry to paste it, × to remove it |
 | Timer | A countdown, shared by all monitors. It rings once; click it to stop |
 | Clock (Win+N) | Notifications and calendar |
+| Gear | LiquidBar's own menu: settings, **Start with Windows**, **Rest this screen**, quit |
 | Thin line, far right | Show desktop |
 
-Right-click an empty part of the bar for the **Start with Windows** slider, **LiquidBar settings** and **Quit**. With the slider off, Windows starts with its own taskbar. Settings has five pages:
+Click the gear, or right-click an empty part of the bar, for the **Start with Windows** slider, **LiquidBar settings** and **Quit**. With the slider off, Windows starts with its own taskbar. Settings has five pages:
 
-- **Look:** glow on click (off, gentle, bright), size, screen edge (bottom or top), position (left, centre, right, apart), glass, colour, corners, icon lift, auto-hide
+- **Look:** glow on click (0 to 100, 0 is off), size, screen edge (bottom or top), position (left, centre, right, apart), glass, colour, corners, icon lift, auto-hide
 - **Apps:** combine windows, names, previews, what a click does, which display lists what, volume by scrolling, attention, End task
 - **Buttons:** every button can be hidden, and the island limited to apps that report what they play. Off at first: search, task view, widgets, network speed, keep awake, seconds
 - **OLED:** burn-in protection, see below
@@ -34,7 +35,7 @@ Win+1 to 9 open the apps in the bar's own order.
 
 Off until you choose a display under Settings > OLED. Then the bar drifts a few pixels over several minutes, fades
 20 seconds after you leave it, swaps the bright HDR pill for a calmer one, and slides away after 5 minutes without
-input. **Rest this screen** turns one display black until you move the mouse there or click it.
+input. **Rest this screen**, also in the gear menu, turns one display black until you move the mouse there or click it.
 This lowers wear from the bar; it cannot undo burn-in, and the monitor's own care functions should stay on.
 
 ## Games
