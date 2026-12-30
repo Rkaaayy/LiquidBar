@@ -595,13 +595,16 @@ impl Bar {
             if let Some(t) = twin {
                 let i = &self.items[t];
                 let mut n = Bar::item(i.id.clone(), i.name.clone(), i.launch.clone(), false);
+                n.icon = apps::window_icon(HWND(w.hwnd as _), &n.launch).or(n.icon);
                 n.active.x = 0.0;
                 self.items.insert(t + 1, n);
             }
             let at = at.or(twin.map(|t| t + 1)).unwrap_or_else(|| {
                 let target = apps::launch_target(&w.aumid, &w.exe);
                 let name = apps::display_name(&target, &w.exe);
-                self.items.push(Bar::item(w.id.clone(), name, target, false));
+                let mut n = Bar::item(w.id.clone(), name, target, false);
+                n.icon = apps::window_icon(HWND(w.hwnd as _), &n.launch).or(n.icon);
+                self.items.push(n);
                 self.items.len() - 1
             });
             if !group {

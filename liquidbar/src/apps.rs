@@ -9,6 +9,7 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::FileSystem::*;
+use windows::Win32::Storage::Packaging::Appx::{GetApplicationUserModelId, GetPackageFullName, GetPackagePathByFullName};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Threading::*;
@@ -79,6 +80,39 @@ unsafe fn aumid_from(ps: &IPropertyStore) -> String {
     ps.GetValue(&PKEY_AppUserModel_ID).map(|v| v.to_string()).unwrap_or_default()
 }
 
+/// The app a window belongs to. Many Store apps leave it off the window, and
+/// then Windows goes by the package their process came from.
+unsafe fn aumid_of(h: HWND) -> String {
+    let a = SHGetPropertyStoreForWindow::<IPropertyStore>(h).map(|p| aumid_from(&p)).unwrap_or_default();
+    if !a.is_empty() {
+        return a;
+    }
+    let mut pid = 0;
+    GetWindowThreadProcessId(h, Some(&mut pid));
+    package_aumid(pid).unwrap_or_default()
+}
+
+unsafe fn package_aumid(pid: u32) -> Option<String> {
+    let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+    let mut b = [[0u16; 1024]; 3];
+    let [id, name, root] = &mut b;
+    let size = 1024u32;
+    let ok = GetApplicationUserModelId(p, &mut size.clone(), Some(PWSTR(id.as_mut_ptr()))) == ERROR_SUCCESS
+        && GetPackageFullName(p, &mut size.clone(), Some(PWSTR(name.as_mut_ptr()))) == ERROR_SUCCESS;
+    let _ = CloseHandle(p);
+    if !ok || GetPackagePathByFullName(PCWSTR(name.as_ptr()), &mut size.clone(), Some(PWSTR(root.as_mut_ptr()))) != ERROR_SUCCESS {
+        return None;
+    }
+    // A program started by a Store app takes on that app's identity: only
+    // believe it of programs that are part of the package.
+    inside(&exe_of_pid(pid), &from_wide(root)).then(|| from_wide(id))
+}
+
+fn inside(file: &str, dir: &str) -> bool {
+    let dir = dir.trim_end_matches('\\').to_lowercase();
+    !dir.is_empty() && file.to_lowercase().strip_prefix(&dir).is_some_and(|r| r.starts_with('\\'))
+}
+
 pub unsafe fn exe_of(h: HWND) -> String {
     let mut pid = 0;
     GetWindowThreadProcessId(h, Some(&mut pid));
@@ -127,24 +161,31 @@ pub unsafe fn owner_exe(pid: u32) -> String {
     first
 }
 
-/// Title of the frontmost window of a program.
-pub fn title_of(exe: &str) -> String {
-    struct Look<'a>(&'a str, String);
+/// The frontmost window of a program.
+fn window_of(exe: &str) -> Option<HWND> {
+    struct Look<'a>(&'a str, Option<HWND>);
     unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
         let l = &mut *(l.0 as *mut Look);
         if is_app_window(h) && exe_of(h).eq_ignore_ascii_case(l.0) {
-            let mut b = [0u16; 256];
-            let n = GetWindowTextW(h, &mut b) as usize;
-            l.1 = String::from_utf16_lossy(&b[..n]);
+            l.1 = Some(h);
             return false.into();
         }
         true.into()
     }
-    let mut l = Look(exe, String::new());
+    let mut l = Look(exe, None);
     unsafe {
         let _ = EnumWindows(Some(cb), LPARAM(&mut l as *mut _ as isize));
     }
     l.1
+}
+
+pub fn title_of(exe: &str) -> String {
+    window_of(exe).map(window_text).unwrap_or_default()
+}
+
+/// What to draw a running program's icon and name from.
+pub fn target_of(exe: &str) -> String {
+    window_of(exe).map_or_else(|| exe.to_string(), |h| launch_target(&unsafe { aumid_of(h) }, exe))
 }
 
 unsafe fn is_app_window(h: HWND) -> bool {
@@ -185,10 +226,7 @@ impl Scanner {
                 let (aumid, exe) = self
                     .0
                     .entry(key)
-                    .or_insert_with(|| unsafe {
-                        let a = SHGetPropertyStoreForWindow::<IPropertyStore>(*h).map(|p| aumid_from(&p)).unwrap_or_default();
-                        (a, exe_of(*h))
-                    })
+                    .or_insert_with(|| unsafe { (aumid_of(*h), exe_of(*h)) })
                     .clone();
                 // Store apps all share one host process, so its path identifies nothing.
                 let host = exe.to_lowercase().ends_with("applicationframehost.exe");
@@ -295,6 +333,28 @@ unsafe fn description(exe: &str) -> Option<String> {
 
 pub fn icon(target: &str) -> Option<Mips> {
     icon_sized(target, 128)
+}
+
+/// The icon a window gives itself, for programs whose file has none.
+pub fn window_icon(h: HWND, target: &str) -> Option<Mips> {
+    unsafe {
+        if target.starts_with("shell:") || ExtractIconExW(PCWSTR(wide(target).as_ptr()), -1, None, None, 0) > 0 {
+            return None;
+        }
+        let mut r = 0usize;
+        SendMessageTimeoutW(h, WM_GETICON, WPARAM(ICON_BIG as usize), LPARAM(0), SMTO_ABORTIFHUNG | SMTO_BLOCK, 100, Some(&mut r));
+        if r == 0 {
+            r = GetClassLongPtrW(h, GCLP_HICON);
+        }
+        let ic = HICON(r as _);
+        let mut i = ICONINFO::default();
+        GetIconInfo(ic, &mut i).ok()?;
+        let mut b = BITMAP::default();
+        GetObjectW(i.hbmMask.into(), std::mem::size_of::<BITMAP>() as i32, Some(&mut b as *mut _ as _));
+        let _ = DeleteObject(i.hbmMask.into());
+        let _ = DeleteObject(i.hbmColor.into());
+        icon_bits(ic, b.bmWidth.clamp(16, 256))
+    }
 }
 
 /// An icon out of a program or .ico file, by index.
@@ -407,7 +467,26 @@ pub fn exec(file: &str, args: &str, dir: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::Ident;
+    use super::{inside, Ident};
+
+    #[test]
+    fn package_folder() {
+        let dir = r"C:\Program Files\WindowsApps\Chat_1";
+        assert!(inside(r"c:\program files\windowsapps\chat_1\Chat.exe", dir));
+        assert!(!inside(r"C:\Program Files\WindowsApps\Chat_12\Chat.exe", dir));
+        assert!(!inside(r"C:\Tools\code.exe", dir) && !inside(r"C:\Tools\code.exe", ""));
+    }
+
+    /// Lists what each open window is taken for.
+    #[test]
+    #[ignore]
+    fn open_apps() {
+        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) };
+        for w in super::Scanner::default().windows() {
+            let t = super::launch_target(&w.aumid, &w.exe);
+            println!("{} | {t} | {}", w.exe.rsplit('\\').next().unwrap_or(""), super::display_name(&t, &w.exe));
+        }
+    }
 
     #[test]
     fn app_identity() {
