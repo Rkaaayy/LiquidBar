@@ -6,6 +6,22 @@
 
 A small liquid-glass taskbar for Windows 11, in Rust. Painted on the CPU, no web view or graphics driver. The glow under a click is a small HDR layer, brighter than white on displays with HDR on.
 
+**Lighter than the Windows taskbar:** about 38 MB of memory, against about 250 MB for the Windows process that runs the taskbar. [See the numbers](#how-light-it-is).
+
+## Download
+
+**[Download LiquidBar.exe](https://github.com/Rkaaayy/LiquidBar/releases/latest/download/LiquidBar.exe)** for Windows 11 (64-bit). It is one file, under 1 MB, with nothing else to install.
+
+1. Move it to a folder you will keep, such as `Documents\LiquidBar`. It saves its settings beside itself.
+2. Double-click it. If Windows shows "Windows protected your PC", choose **More info > Run anyway**. It appears because the app is not signed.
+3. To open it every time you sign in, click the gear on the bar and turn on **Start with Windows**.
+
+To go back to the Windows taskbar, click the gear and choose **Quit LiquidBar**. To remove LiquidBar, turn off **Start with Windows**, quit it, then delete the folder.
+
+All versions are on the [releases page](https://github.com/Rkaaayy/LiquidBar/releases).
+
+## Screenshots
+
 | | |
 |---|---|
 | ![Live previews on hover](docs/images/previews.png) | ![Now playing](docs/images/now-playing.png) |
@@ -45,6 +61,21 @@ Click the gear, or right-click an empty part of the bar, for the **Start with Wi
 
 Scrolling on an app changes only that app's volume while it plays sound. Quick Settings > Sound lists all of them.
 Win+1 to 9 open the apps in the bar's own order.
+
+## How light it is
+
+| | Memory |
+|---|---|
+| **LiquidBar**: bar, Start, Quick Settings, notifications | **38 MB** |
+| Windows Explorer: taskbar, desktop and folder windows | 252 MB |
+| Windows Start menu | 326 MB |
+| Windows Quick Settings and notifications | 23 MB |
+
+LiquidBar used about 0.15% of the processor over the same 45 seconds.
+
+Measured on one Windows 11 PC with two monitors and a 16-thread processor, as private working set, a few minutes after LiquidBar
+started. Yours will differ. Explorer's figure covers more than the taskbar, and Windows does not report the taskbar on its own.
+These Windows processes keep running while LiquidBar is open, so it does not free their memory.
 
 ## OLED screens
 
