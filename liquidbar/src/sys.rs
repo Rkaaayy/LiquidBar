@@ -3,7 +3,7 @@
 use crate::opts::Opts;
 use crate::apps::{class_of, Ident, Pin};
 use crate::text::wide;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use windows::core::{w, BOOL, PCWSTR};
 use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
 use windows::Win32::Foundation::*;
@@ -544,18 +544,21 @@ fn autostart_line() -> String {
 /// Will Windows really start this copy? Not if the entry is for another
 /// folder, or was switched off in Task Manager.
 pub fn autostart() -> bool {
-    let mut p = [0u16; 1024];
-    let mut n = std::mem::size_of_val(&p) as u32;
     let mut state = [0u8; 12];
     let mut m = state.len() as u32;
     unsafe {
-        if RegGetValueW(HKEY_CURRENT_USER, RUN, ENTRY, RRF_RT_REG_SZ, None, Some(p.as_mut_ptr() as _), Some(&mut n)).is_err() {
-            return false;
-        }
         let _ = RegGetValueW(HKEY_CURRENT_USER, APPROVED, ENTRY, RRF_RT_REG_BINARY, None, Some(state.as_mut_ptr() as _), Some(&mut m));
     }
+    run_entry().is_some_and(|l| l.eq_ignore_ascii_case(&autostart_line())) && state[0] & 1 == 0
+}
+
+/// What Windows is told to start, quotes and all.
+fn run_entry() -> Option<String> {
+    let mut p = [0u16; 1024];
+    let mut n = std::mem::size_of_val(&p) as u32;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, ENTRY, RRF_RT_REG_SZ, None, Some(p.as_mut_ptr() as _), Some(&mut n)) }.ok().ok()?;
     let len = p.iter().position(|c| *c == 0).unwrap_or(p.len());
-    String::from_utf16_lossy(&p[..len]).eq_ignore_ascii_case(&autostart_line()) && state[0] & 1 == 0
+    Some(String::from_utf16_lossy(&p[..len]))
 }
 
 pub fn set_autostart(on: bool) {
@@ -570,7 +573,7 @@ pub fn set_autostart(on: bool) {
     }
 }
 
-// ---- settings file (next to the exe) -------------------------------------
+// ---- settings file -------------------------------------------------------
 
 pub struct Config {
     pub replace: bool,
@@ -582,15 +585,59 @@ pub struct Config {
     pub opts: Opts,
 }
 
+/// In the user's profile, so it outlives updates and moves of the program.
 fn cfg_path() -> PathBuf {
-    std::env::current_exe().unwrap_or_default().with_file_name("liquidbar.cfg")
+    let n = instance_name();
+    // A second download is called "LiquidBar (1)" but is still LiquidBar.
+    let n = if n.starts_with("liquidbar") { "liquidbar" } else { &n };
+    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("LiquidBar").join(format!("{n}.cfg"))
+}
+
+/// Up to version 1.0.3 the file was beside the program: this copy, or the one
+/// that starts with Windows.
+fn old_cfg() -> Option<String> {
+    let run = run_entry().map(|l| PathBuf::from(l.trim_matches('"')));
+    [std::env::current_exe().ok(), run].into_iter().flatten().find_map(|p| whole(&p.with_file_name("liquidbar.cfg")))
+}
+
+/// The text of a settings file, unless it is missing or damaged.
+fn whole(p: &Path) -> Option<String> {
+    std::fs::read_to_string(p).ok().filter(|s| s.contains("replace_taskbar=") && !s.contains('\0'))
+}
+
+fn read_cfg(p: &Path) -> Option<String> {
+    whole(p).or_else(|| whole(&p.with_extension("bak")))
+}
+
+/// Written aside and then moved into place, keeping the one before: whenever
+/// the power fails, one of the two is complete.
+fn write_cfg(p: &Path, s: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = p.with_extension("tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(s.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
+    if whole(p).is_some() {
+        let _ = std::fs::rename(p, p.with_extension("bak"));
+    }
+    std::fs::rename(&tmp, p)
 }
 
 impl Config {
     pub fn load() -> Config {
-        let Ok(s) = std::fs::read_to_string(cfg_path()) else {
+        let path = cfg_path();
+        let kept = read_cfg(&path);
+        let moved = kept.is_none();
+        let Some(s) = kept.or_else(old_cfg) else {
             let c = Config { replace: true, everywhere: true, pins: crate::apps::import_pins(), start: None, opts: Opts::default() };
-            c.save();
+            // One that is there but cannot be read right now is not ours to replace.
+            if !path.exists() {
+                c.save();
+            }
             return c;
         };
         let mut c = Config { replace: true, everywhere: true, pins: vec![], start: None, opts: Opts::default() };
@@ -614,6 +661,9 @@ impl Config {
                 _ => {}
             }
         }
+        if moved {
+            c.save();
+        }
         c
     }
 
@@ -630,7 +680,7 @@ impl Config {
                 s += &format!("start={t}\n");
             }
         }
-        let _ = std::fs::write(cfg_path(), s);
+        let _ = write_cfg(&cfg_path(), &s);
     }
 }
 
@@ -653,6 +703,24 @@ pub fn animations_enabled() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_survive_a_damaged_file() {
+        let d = std::env::temp_dir().join(format!("lb-cfg-{}", std::process::id()));
+        let p = d.join("a.cfg");
+        assert!(read_cfg(&p).is_none());
+        write_cfg(&p, "replace_taskbar=yes\nset.tint=1\n").unwrap();
+        write_cfg(&p, "replace_taskbar=yes\nset.tint=2\n").unwrap();
+        assert!(read_cfg(&p).unwrap().contains("tint=2"));
+        for bad in ["", "\0\0\0\0"] {
+            std::fs::write(&p, bad).unwrap(); // what a power cut can leave
+            assert!(read_cfg(&p).unwrap().contains("tint=1"));
+        }
+        write_cfg(&p, "replace_taskbar=yes\nset.tint=3\n").unwrap();
+        std::fs::remove_file(&p).unwrap();
+        assert!(read_cfg(&p).unwrap().contains("tint=1")); // the damaged one was not kept
+        std::fs::remove_dir_all(d).unwrap();
+    }
 
     #[test]
     #[ignore]

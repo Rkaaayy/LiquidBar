@@ -280,6 +280,9 @@ pub fn in_game() -> bool {
     GAME.load(Relaxed)
 }
 static AWAKE: AtomicBool = AtomicBool::new(false);
+pub fn awake() -> bool {
+    AWAKE.load(Relaxed)
+}
 /// Windows' own auto-hide setting before we touched it.
 static STOCK_AUTO: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
@@ -692,6 +695,10 @@ impl Bar {
         let f = unsafe { GetForegroundWindow() };
         f == self.hwnd || f == self.panel.hwnd
     }
+    pub fn auto_update(&self) -> bool {
+        self.cfg.opts.on(Opt::AutoUpdate)
+    }
+
     pub fn is_hidden(&self) -> bool {
         self.hidden
     }
@@ -857,7 +864,10 @@ impl Bar {
                 self.point();
             }
             Event::Menu(x, y) => self.menu(x, y),
-            Event::Work => self.work_done(),
+            Event::Work => {
+                self.work_done();
+                self.panel.dirty |= matches!(self.panel.view, View::Settings); // how an update is getting on
+            }
             Event::Tray => self.tray_changed(),
             Event::Config => self.reload(),
             Event::Rebuild => {}
@@ -1638,7 +1648,13 @@ impl Bar {
                 return true;
             }
             Act::Defaults => {
-                self.save_opts(Default::default());
+                let mut new = opts::Opts::default();
+                new.set(Opt::AutoUpdate, self.cfg.opts.get(Opt::AutoUpdate) as u8);
+                self.save_opts(new);
+                return true;
+            }
+            Act::Update => {
+                crate::update::begin(true);
                 return true;
             }
             Act::Tab(t) => {

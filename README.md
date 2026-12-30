@@ -12,11 +12,14 @@ A small liquid-glass taskbar for Windows 11, in Rust. Painted on the CPU, no web
 
 **[Download LiquidBar.exe](https://github.com/Rkaaayy/LiquidBar/releases/latest/download/LiquidBar.exe)** for Windows 11 (64-bit). It is one file, under 1 MB, with nothing else to install.
 
-1. Move it to a folder you will keep, such as `Documents\LiquidBar`. It saves its settings beside itself.
+1. Move it to a folder you will keep, such as `Documents\LiquidBar`.
 2. Double-click it. If Windows shows "Windows protected your PC", choose **More info > Run anyway**. It appears because the app is not signed.
 3. To open it every time you sign in, click the gear on the bar and turn on **Start with Windows**.
 
-To go back to the Windows taskbar, click the gear and choose **Quit LiquidBar**. To remove LiquidBar, turn off **Start with Windows**, quit it, then delete the folder.
+To go back to the Windows taskbar, click the gear and choose **Quit LiquidBar**. To remove LiquidBar, turn off **Start with Windows**, quit it, then delete its folder and `%APPDATA%\LiquidBar`.
+
+To update later, click the gear and open **LiquidBar settings > Behaviour > Check for updates**. Your settings are kept.
+Versions up to 1.0.3 don't have that button: quit LiquidBar and put the new exe in place of the old one.
 
 All versions are on the [releases page](https://github.com/Rkaaayy/LiquidBar/releases).
 
@@ -103,7 +106,14 @@ A second tiny process waits for the bar to exit and restores the Windows taskbar
 Start it from File Explorer. Launched from inside another Store-style app, Windows keeps its registry changes
 (start with Windows, dark mode) in a private copy that has no effect.
 
-Pins and settings are in `liquidbar.cfg` next to the exe; delete it to import your Windows pins again.
+Every change to your pins and settings is saved at once, in `%APPDATA%\LiquidBar\liquidbar.cfg`, with the version before it beside it as
+`liquidbar.bak`. They stay through restarts, updates and moving the exe. To start afresh, quit LiquidBar and delete that folder.
+
+## Updates
+
+**Settings > Behaviour > Check for updates** downloads the newest version, checks it against the checksum GitHub publishes, and restarts into it.
+If it can't be verified or won't start, the version you have stays. With **Update automatically** on, LiquidBar does this once a day and restarts
+while you're away from the PC. It is off unless you turn it on, and LiquidBar only contacts GitHub when it looks for updates.
 
 ## Build
 
@@ -126,5 +136,5 @@ If linking fails with error 1104 the folder path is too long; move the project o
 ## Source
 
 `main.rs` windows and loop, `bar.rs` layout, input and painting, `panel.rs` the pop-up panels, `keys.rs` the Windows key,
-`opts.rs` the settings, `jump.rs` recent files and tasks, `tray.rs` tray icons, `wifi.rs` networks, `hdr.rs` HDR, `audio.rs` volume and devices, `work.rs` background jobs and clipboard, `drop.rs` dragged files, `timer.rs` the countdown, `rest.rs` the black screen, `glass.rs` the material, `glow.rs` the light under a press, `canvas.rs` and `text.rs` drawing,
+`opts.rs` the settings, `jump.rs` recent files and tasks, `tray.rs` tray icons, `wifi.rs` networks, `hdr.rs` HDR, `audio.rs` volume and devices, `work.rs` background jobs and clipboard, `drop.rs` dragged files, `timer.rs` the countdown, `update.rs` new versions, `rest.rs` the black screen, `glass.rs` the material, `glow.rs` the light under a press, `canvas.rs` and `text.rs` drawing,
 `apps.rs` windows and icons, `media.rs` now playing, `sys.rs` taskbar, stats and settings, `wic.rs` images.

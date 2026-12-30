@@ -57,7 +57,14 @@ A second tiny process waits for the bar to exit and restores the Windows taskbar
 Start it from File Explorer. Launched from inside another Store-style app, Windows keeps its registry changes
 (start with Windows, dark mode) in a private copy that has no effect.
 
-Pins and settings are in `liquidbar.cfg` next to the exe; delete it to import your Windows pins again.
+Every change to your pins and settings is saved at once, in `%APPDATA%\LiquidBar\liquidbar.cfg`, with the version before it beside it as
+`liquidbar.bak`. They stay through restarts, updates and moving the exe. To start afresh, quit LiquidBar and delete that folder.
+
+## Updates
+
+**Settings > Behaviour > Check for updates** downloads the newest version, checks it against the checksum GitHub publishes, and restarts into it.
+If it can't be verified or won't start, the version you have stays. With **Update automatically** on, LiquidBar does this once a day and restarts
+while you're away from the PC. It is off unless you turn it on, and LiquidBar only contacts GitHub when it looks for updates.
 
 ## Build
 
@@ -79,5 +86,5 @@ If linking fails with error 1104 the folder path is too long; move the project o
 ## Source
 
 `main.rs` windows and loop, `bar.rs` layout, input and painting, `panel.rs` the pop-up panels, `keys.rs` the Windows key,
-`opts.rs` the settings, `jump.rs` recent files and tasks, `tray.rs` tray icons, `wifi.rs` networks, `hdr.rs` HDR, `audio.rs` volume and devices, `work.rs` background jobs and clipboard, `drop.rs` dragged files, `timer.rs` the countdown, `rest.rs` the black screen, `glass.rs` the material, `glow.rs` the light under a press, `canvas.rs` and `text.rs` drawing,
+`opts.rs` the settings, `jump.rs` recent files and tasks, `tray.rs` tray icons, `wifi.rs` networks, `hdr.rs` HDR, `audio.rs` volume and devices, `work.rs` background jobs and clipboard, `drop.rs` dragged files, `timer.rs` the countdown, `update.rs` new versions, `rest.rs` the black screen, `glass.rs` the material, `glow.rs` the light under a press, `canvas.rs` and `text.rs` drawing,
 `apps.rs` windows and icons, `media.rs` now playing, `sys.rs` taskbar, stats and settings, `wic.rs` images.
