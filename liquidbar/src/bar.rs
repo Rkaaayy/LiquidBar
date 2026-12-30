@@ -1503,8 +1503,10 @@ impl Bar {
                     self.save_opts(self.cfg.opts.clone()); // once, not at every step
                 }
                 if was != Act::None && was == self.panel.hit(x, y) {
+                    let key = self.panel.key.clone();
                     let more = self.act(was);
-                    glow::release(!self.panel.is_open());
+                    // Closed, or replaced by another panel: the light goes with it.
+                    glow::release(!self.panel.is_open() || self.panel.key != key);
                     return more;
                 }
                 glow::release(false);

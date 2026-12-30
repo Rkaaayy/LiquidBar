@@ -1,6 +1,21 @@
+![LiquidBar, a liquid glass taskbar for Windows 11](docs/images/hero.png)
+
 # LiquidBar
 
+![Icons lifting, a live preview, now playing, the glow and Quick Settings](docs/images/liquidbar.gif)
+
 A small liquid-glass taskbar for Windows 11, in Rust. Painted on the CPU, no web view or graphics driver. The glow under a click is a small HDR layer, brighter than white on displays with HDR on.
+
+| | |
+|---|---|
+| ![Live previews on hover](docs/images/previews.png) | ![Now playing](docs/images/now-playing.png) |
+| ![The glow under a click](docs/images/glow.png) | ![Start](docs/images/start.png) |
+| ![Quick Settings](docs/images/quick-settings.png) | ![Notifications and calendar](docs/images/calendar.png) |
+| ![Settings](docs/images/settings.png) | ![LiquidBar on a monitor](docs/images/monitor.png) |
+
+<sub>Drawn by LiquidBar itself, with sample apps, music and notifications.</sub>
+
+## What it does
 
 | On the bar | Does |
 |---|---|
@@ -61,6 +76,7 @@ Pins and settings are in `liquidbar.cfg` next to the exe; delete it to import yo
 
 ## Build
 
+    cd liquidbar
     cargo build --release
 
 If linking fails with error 1104 the folder path is too long; move the project or set `CARGO_TARGET_DIR` to a short path.
