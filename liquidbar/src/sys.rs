@@ -8,7 +8,6 @@ use windows::core::{w, BOOL, PCWSTR};
 use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::Power::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::Threading::*;
@@ -20,8 +19,9 @@ pub struct Stats {
     last: (u64, u64),
     pub cpu: f32,
     pub mem: f32,
-    /// (percent, charging); None on a desktop PC.
-    pub battery: Option<(u8, bool)>,
+    /// None on a desktop PC.
+    pub battery: Option<crate::battery::Battery>,
+    meter: crate::battery::Meter,
 }
 
 impl Stats {
@@ -41,12 +41,8 @@ impl Stats {
             if GlobalMemoryStatusEx(&mut m).is_ok() {
                 self.mem = m.dwMemoryLoad as f32 / 100.0;
             }
-            let mut p = SYSTEM_POWER_STATUS::default();
-            self.battery = None;
-            if GetSystemPowerStatus(&mut p).is_ok() && p.BatteryFlag & 128 == 0 && p.BatteryLifePercent <= 100 {
-                self.battery = Some((p.BatteryLifePercent, p.ACLineStatus == 1));
-            }
         }
+        self.battery = self.meter.read();
     }
 }
 
@@ -346,6 +342,25 @@ pub fn monitors() -> Vec<Monitor> {
     v
 }
 
+/// Pictures a second a display shows.
+pub fn refresh_rate(device: &str) -> f32 {
+    let mut d = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+    let name = wide(device);
+    let ok = unsafe { EnumDisplaySettingsW(PCWSTR(name.as_ptr()), ENUM_CURRENT_SETTINGS, &mut d) }.as_bool();
+    if ok && d.dmDisplayFrequency > 1 { d.dmDisplayFrequency.max(24) as f32 } else { 60.0 }
+}
+
+/// Hands memory we are done with back to Windows, which otherwise keeps it
+/// ready for us, and unloads what only an open panel needed.
+pub fn tidy_memory() {
+    use windows::Win32::System::Memory::*;
+    unsafe {
+        windows::Win32::System::Com::CoFreeUnusedLibrariesEx(0, None);
+        let version_flags = [1u32, 0];
+        let _ = HeapSetInformation(None, HeapOptimizeResources, Some(version_flags.as_ptr() as _), 8);
+    }
+}
+
 /// The scale factor and the work area with only Explorer's taskbar in it.
 /// `extra` is what we reserved on top ourselves.
 pub fn metrics(m: &Monitor, extra: i32) -> (f32, RECT) {
@@ -384,6 +399,10 @@ pub fn set_work_area(mut r: RECT) {
 /// already holds, the documented way, so maximised windows stop above the bar.
 /// Zero gives the space back.
 pub fn reserve(hwnd: HWND, mon: RECT, held: i32, extra: i32, top: bool) {
+    crate::tray::aside(|| ask_space(hwnd, mon, held, extra, top));
+}
+
+fn ask_space(hwnd: HWND, mon: RECT, held: i32, extra: i32, top: bool) {
     use windows::Win32::UI::Shell::*;
     let mut d = APPBARDATA {
         cbSize: std::mem::size_of::<APPBARDATA>() as u32,
@@ -703,6 +722,36 @@ pub fn animations_enabled() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Takes a strip off the real screen for a moment.
+    #[test]
+    #[ignore]
+    fn space_can_be_asked_for_again() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 1, 1, None, None, None, None).unwrap();
+            let m = monitors().remove(0);
+            let got = || {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                monitors()[0].work.top - m.work.top
+            };
+            let mut seen = vec![];
+            for tray in [false, true] {
+                crate::tray::run(tray, Default::default());
+                // A LiquidBar in use answers the new tray by placing itself again.
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                for ask in [ask_space, reserve] {
+                    ask(h, m.rect, 0, 20, true);
+                    seen.push(got());
+                }
+            }
+            reserve(h, m.rect, 0, 0, true);
+            seen.push(got());
+            crate::tray::run(false, Default::default());
+            let _ = DestroyWindow(h);
+            println!("no tray: plain, fixed; tray in front: plain, fixed; given back: {seen:?}");
+            assert_eq!((seen[1], seen[3], seen[4]), (20, 20, 0));
+        }
+    }
 
     #[test]
     fn settings_survive_a_damaged_file() {

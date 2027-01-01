@@ -6,7 +6,7 @@
 
 A small liquid-glass taskbar for Windows 11, in Rust. Painted on the CPU, no web view or graphics driver. The glow under a click is a small HDR layer, brighter than white on displays with HDR on.
 
-**Lighter than the Windows taskbar:** about 38 MB of memory, against about 250 MB for the Windows process that runs the taskbar. [See the numbers](#how-light-it-is).
+**Lighter than the Windows taskbar:** about 27 MB of memory, against about 250 MB for the Windows process that runs the taskbar. [See the numbers](#how-light-it-is).
 
 ## Download
 
@@ -44,7 +44,8 @@ All versions are on the [releases page](https://github.com/Rkaaayy/LiquidBar/rel
 | Right-click an app | Its recent files and tasks, pin, close |
 | Island | Appears while something plays. Apps that don't tell Windows what they play are found by their sound: those show the window title and a mute button only. Hover for progress, previous / play / next; click it to jump to the player |
 | Volume | Drag, or scroll anywhere on the bar. Click the speaker to mute or unmute, and to pick the output, microphone and volume per app |
-| Network, battery (Win+A) | Quick Settings: Wi-Fi, Bluetooth, dark mode, volume, brightness. **Networks** joins a Wi-Fi network, **Sound** picks the output and microphone |
+| Battery | On laptops: the percentage, green while plugged in, yellow with energy saver, red at 20% or less. Hover for the time left, or the time until it is full |
+| Network (Win+A) | Quick Settings: Wi-Fi, Bluetooth, dark mode, volume, brightness. **Networks** joins a Wi-Fi network, **Sound** picks the output and microphone |
 | Arrow and small icons | System tray. Icons you set to always show in Windows sit on the bar, the rest are behind the arrow. Left and right click work as usual |
 | HDR | Turns HDR on or off for the monitor that bar is on. Bright means on. Hidden if the monitor has no HDR |
 | Rings | Task Manager. Outer ring is CPU, inner is memory |
@@ -69,15 +70,15 @@ Win+1 to 9 open the apps in the bar's own order.
 
 | | Memory |
 |---|---|
-| **LiquidBar**: bar, Start, Quick Settings, notifications | **38 MB** |
+| **LiquidBar**: bar, Start, Quick Settings, notifications | **27 MB** |
 | Windows Explorer: taskbar, desktop and folder windows | 252 MB |
 | Windows Start menu | 326 MB |
 | Windows Quick Settings and notifications | 23 MB |
 
-LiquidBar used about 0.15% of the processor over the same 45 seconds.
+LiquidBar used about 0.05% of the processor over 45 seconds of sitting idle.
 
-Measured on one Windows 11 PC with two monitors and a 16-thread processor, as private working set, a few minutes after LiquidBar
-started. Yours will differ. Explorer's figure covers more than the taskbar, and Windows does not report the taskbar on its own.
+Measured on one Windows 11 PC with two monitors and a 16-thread processor, as private working set, soon after LiquidBar
+started, once its panels had been opened. It uses more after a day or so. The Windows figures are from an earlier run, and were higher when measured again. Yours will differ. Explorer's figure covers more than the taskbar, and Windows does not report the taskbar on its own.
 These Windows processes keep running while LiquidBar is open, so it does not free their memory.
 
 ## OLED screens
@@ -136,5 +137,5 @@ If linking fails with error 1104 the folder path is too long; move the project o
 ## Source
 
 `main.rs` windows and loop, `bar.rs` layout, input and painting, `panel.rs` the pop-up panels, `keys.rs` the Windows key,
-`opts.rs` the settings, `jump.rs` recent files and tasks, `tray.rs` tray icons, `wifi.rs` networks, `hdr.rs` HDR, `audio.rs` volume and devices, `work.rs` background jobs and clipboard, `drop.rs` dragged files, `timer.rs` the countdown, `update.rs` new versions, `rest.rs` the black screen, `glass.rs` the material, `glow.rs` the light under a press, `canvas.rs` and `text.rs` drawing,
+`opts.rs` the settings, `jump.rs` recent files and tasks, `tray.rs` tray icons, `wifi.rs` networks, `hdr.rs` HDR, `audio.rs` volume and devices, `work.rs` background jobs and clipboard, `drop.rs` dragged files, `timer.rs` the countdown, `update.rs` new versions, `battery.rs` the battery, `rest.rs` the black screen, `glass.rs` the material, `glow.rs` the light under a press, `canvas.rs` and `text.rs` drawing,
 `apps.rs` windows and icons, `media.rs` now playing, `sys.rs` taskbar, stats and settings, `wic.rs` images.

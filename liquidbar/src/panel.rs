@@ -104,7 +104,7 @@ pub enum View {
 pub struct Info {
     pub vol: f32,
     pub muted: bool,
-    pub battery: Option<(u8, bool)>,
+    pub battery: Option<crate::battery::Battery>,
     pub net: String,
     pub wifi: Option<bool>,
     pub bluetooth: Option<bool>,
@@ -350,10 +350,10 @@ impl Panel {
         self.seed = Rc4 { x: ax as f32 - self.pos.x as f32 - 24.0 * s, y: if down { m } else { m + h - 40.0 * s }, w: 48.0 * s, h: 40.0 * s };
         self.canvas = Canvas::new(cw, ch);
         let px = unsafe { photo(&mut self.canvas, self.pos) };
-        let back = Backdrop::quick(cw, ch, px, s);
+        let back = Backdrop::quick(cw, ch, &px, s);
         self.canvas.clear([0, 0, cw, ch]);
         let pane = Pane { x: m, y: m, w, h, r: 26.0 * s, tint: self.tint.map_or([17.0, 19.0, 27.0, 0.56], |[a, b, c]| [a * 0.42, b * 0.42, c * 0.42, 0.66]) };
-        glass::draw(&mut self.canvas, &back, &[pane], 0.0, s, &Light { cursor: None, glow: 0.0 });
+        glass::draw(&mut self.canvas, &back, &[pane], 0.0, s, &Light { cursor: None, glow: 0.0, lid: None }, &mut Default::default());
         self.glass = self.canvas.px().to_vec();
         self.open = Spring { x: 0.0, v: 0.0, t: 1.0 };
         self.scroll = Spring::default();
@@ -417,6 +417,7 @@ impl Panel {
             info.pending.clear();
             info.notes = None;
             info.clips = None;
+            crate::sys::tidy_memory();
             return false;
         }
         if self.scroll.step(dt, 420.0, 41.0) {
@@ -836,8 +837,8 @@ fn quick(ui: &mut Ui, info: &mut Info, r: Rc4) {
         ui.text(x + 34.0 * s, fy, t, 12.0, 500, 200.0 * s, 0.9);
         x += w + 2.0 * s;
     }
-    if let Some((p, c)) = info.battery {
-        let t = format!("{p}%{}", if c { " ⚡" } else { "" });
+    if let Some(b) = info.battery {
+        let t = format!("{}%{}", b.percent, if b.plugged { " ⚡" } else { "" });
         ui.text(r.x + r.w - 62.0 * s, fy, &t, 12.0, 500, 60.0 * s, 0.8);
     }
 }
@@ -1050,6 +1051,7 @@ fn page(tab: u8, info: &Info) -> Vec<Row> {
             sw("System tray icons", "", Opt::Tray),
             sw("Network speed", "Live download and upload", Opt::Speed),
             sw("Quick settings", "", Opt::Net),
+            sw("Battery", "Only on PCs that have one", Opt::Battery),
             sw("HDR", "Only on displays that support it", Opt::Hdr),
             sw("Keep awake", "One click stops your PC from sleeping", Opt::Awake),
             sw("Rest this screen", "Turns one display black until you move there", Opt::Rest),

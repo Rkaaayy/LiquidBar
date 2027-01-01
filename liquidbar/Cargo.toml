@@ -47,6 +47,7 @@ features = [
   "Win32_Storage_FileSystem",
   "Win32_Storage_Packaging_Appx",
   "Win32_System_Com",
+  "Win32_System_Memory",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_DataExchange",
@@ -70,7 +71,7 @@ features = [
 ]
 
 [profile.release]
-opt-level = 2 # no slower than 3 here, and smaller
+opt-level = "s" # as quick as 2 here, and 130 KB smaller
 lto = true
 codegen-units = 1
 panic = "abort"

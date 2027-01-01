@@ -176,6 +176,7 @@ pub struct Bar {
     origin: POINT,
     canvas: Canvas,
     back: Backdrop,
+    glass: glass::Memory,
     text: Text,
     audio: Option<Audio>,
     media: Option<(media::Shared, Sender<Cmd>)>,
@@ -194,6 +195,8 @@ pub struct Bar {
     trays: Vec<tray::Icon>,
     ctl_w: f32,
     orig_work: RECT,
+    /// The strip and extra last asked for, and how often to ask again.
+    space: (i32, i32, u8),
     /// Pixels reserved beyond the stock taskbar's own strip.
     extra: i32,
     paper: String,
@@ -251,6 +254,9 @@ pub struct Bar {
     next_tick: Instant,
     ticks: u32,
     motion: bool,
+    /// Time between frames, and when the last one was.
+    pace: Duration,
+    framed: Instant,
     /// Brightness of ordinary white on this display while HDR is on.
     white: f32,
 
@@ -294,6 +300,9 @@ pub fn restore_stock() {
 }
 
 const WHITE: Color = Color(1.0, 1.0, 1.0, 1.0);
+/// Height kept free of other windows, in 96-dpi units: the bar, its gap to the
+/// edge, and the few pixels it wanders to spare the screen.
+const RESERVED: f32 = 66.0;
 
 pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -352,7 +361,8 @@ impl Bar {
             mon: RECT::default(),
             origin: POINT::default(),
             canvas: Canvas::new(1, 1),
-            back: Backdrop::new(1, 1, vec![0], 1.0, 1, false),
+            back: Backdrop::new(1, 1, &[0], 1.0, 1, false),
+            glass: Default::default(),
             text: Text::default(),
             audio: Audio::new().ok(),
             media: live.then(media::start),
@@ -367,6 +377,7 @@ impl Bar {
             trays: tray::icons(),
             ctl_w: 0.0,
             orig_work: RECT::default(),
+            space: (0, 0, 0),
             extra: 0,
             paper: String::new(),
             stats: Stats::default(),
@@ -415,6 +426,8 @@ impl Bar {
             next_tick: z,
             ticks: 0,
             motion: sys::animations_enabled(),
+            pace: Duration::from_millis(8),
+            framed: Instant::now(),
             white: 2.5,
             panel: Panel::new(panel),
             info: Info::default(),
@@ -496,6 +509,8 @@ impl Bar {
         (self.dpi, self.orig_work) = sys::metrics(m, self.extra);
         self.s = self.dpi * [0.82, 1.0, 1.2][self.cfg.opts.get(Opt::Size).min(2)];
         (self.mon, self.primary) = (m.rect, m.primary);
+        // A touch early, so as not to miss every other refresh.
+        self.pace = Duration::from_secs_f32((0.95 / sys::refresh_rate(&self.device)).max(0.008));
         let (w, h) = (self.mon.right - self.mon.left, (214.0 * self.s) as i32);
         if (self.canvas.w, self.canvas.h) != (w, h) {
             self.canvas = Canvas::new(w, h);
@@ -524,9 +539,10 @@ impl Bar {
             sys::show_tray(self.mon, false);
             // Windows keeps the hidden taskbar's strip free; ask for the rest.
             let strip = if free { 0 } else { self.mon.bottom - self.orig_work.bottom };
-            let want = if auto { 0 } else { ((66.0 * self.s) as i32 - strip).max(0) };
+            let want = if auto { 0 } else { ((RESERVED * self.s).ceil() as i32 - strip).max(0) };
             self.extra = if top { 0 } else { want };
             sys::reserve(self.hwnd, self.mon, strip, want, top);
+            self.space = (strip, want, 5);
         } else {
             self.release();
         }
@@ -537,10 +553,27 @@ impl Bar {
         self.dirty = true;
     }
 
+    /// Once a second: a busy Explorer, say after waking up, can miss what we
+    /// asked for, and windows would then run under the bar.
+    pub fn keep_space(&mut self) {
+        let (strip, want, tries) = self.space;
+        if tries == 0 || want == 0 {
+            return;
+        }
+        let w = unsafe { sys::monitor(MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST)) };
+        let have = if self.top() { w.rcWork.top - self.mon.top } else { self.mon.bottom - w.rcWork.bottom };
+        if w.rcMonitor != self.mon || have >= strip + want {
+            return;
+        }
+        self.space.2 -= 1;
+        sys::reserve(self.hwnd, self.mon, strip, want, self.top());
+    }
+
     /// Hand the screen edge back to the stock taskbar.
     fn release(&mut self) {
         if self.held {
             self.held = false;
+            self.space = (0, 0, 0);
             restore_stock();
             sys::reserve(self.hwnd, self.mon, 0, 0, false);
             self.extra = 0;
@@ -554,7 +587,8 @@ impl Bar {
         let o = self.origin;
         let strip = RECT { left: o.x, top: o.y, right: o.x + w, bottom: o.y + h };
         let px = wic::wallpaper(self.mon, sys::virtual_screen(), strip);
-        self.back = Backdrop::new(w, h, px, self.s, (62.0 * self.s) as i32, self.top());
+        self.back = Backdrop::new(w, h, &px, self.s, (62.0 * self.s) as i32, self.top());
+        self.glass = Default::default();
         self.dirty = true;
     }
 
@@ -1193,10 +1227,7 @@ impl Bar {
                 self.trays.iter().find(|t| t.key == k).map(|t| t.tip.clone()).unwrap_or_default()
             }
             Hit::Hdr => format!("HDR is {} on this display", if self.info.hdr == Some(true) { "on" } else { "off" }),
-            Hit::Battery => {
-                let (p, c) = self.stats.battery.unwrap_or_default();
-                format!("Battery {p}%{}", if c { ", charging" } else { "" })
-            }
+            Hit::Battery => self.stats.battery.unwrap_or_default().tip(),
             Hit::Task => format!(
                 "Task Manager  ·  CPU {:.0}%  ·  Memory {:.0}%",
                 self.stats.cpu * 100.0,
@@ -1937,6 +1968,16 @@ impl Bar {
     /// Advances everything by `dt` and returns how long the loop may sleep.
     pub fn frame(&mut self, dt: f32) -> Duration {
         let now = Instant::now();
+        let mut dt = dt;
+        if !self.hwnd.is_invalid() {
+            // Every mouse message wakes us; nobody sees more frames than the
+            // display shows.
+            let since = now - self.framed;
+            if since < self.pace {
+                return self.pace - since;
+            }
+            (self.framed, dt) = (now, since.as_secs_f32());
+        }
         if self.hidden && now >= self.next_tick {
             // Asleep during a game: once a second, see whether it is over.
             self.next_tick = now + Duration::from_secs(1);
@@ -2007,7 +2048,7 @@ impl Bar {
         self.present.t = show as i32 as f32;
 
         // After a sleep the first step must not leap ahead.
-        let mut dt = dt.min(0.016);
+        dt = dt.min(0.020);
         if !self.motion {
             dt = 1.0; // "Animation effects" is off in Windows: snap into place
         }
@@ -2069,7 +2110,7 @@ impl Bar {
             self.equalise();
         }
         if go || panel || self.dirty || self.panel.dirty && self.panel.is_open() {
-            Duration::from_millis(8)
+            self.pace
         } else {
             let mut until = self.next_tick;
             if idle {
@@ -2107,7 +2148,7 @@ impl Bar {
             let old = ((self.stats.cpu * 50.0) as i32, (self.stats.mem * 50.0) as i32, self.stats.battery);
             self.stats.update();
             self.dirty |= old != ((self.stats.cpu * 50.0) as i32, (self.stats.mem * 50.0) as i32, self.stats.battery);
-            if self.hot == Hit::Task {
+            if matches!(self.hot, Hit::Task | Hit::Battery) {
                 self.point();
             }
         }
@@ -2210,7 +2251,7 @@ impl Bar {
         if on(Opt::Net) {
             parts.push((Hit::Net, 36.0 * s));
         }
-        if on(Opt::Net) && self.stats.battery.is_some() {
+        if on(Opt::Battery) && self.stats.battery.is_some() {
             parts.push((Hit::Battery, 48.0 * s));
         }
         if on(Opt::Hdr) && self.info.hdr.is_some() {
@@ -2372,8 +2413,10 @@ impl Bar {
         self.canvas.clear(all);
 
         let fuse = 26.0 * s * (1.0 - p).clamp(0.0, 1.0) * (p > 0.02) as i32 as f32;
-        let light = Light { cursor: self.cursor, glow: self.glow.x };
-        glass::draw(&mut self.canvas, &self.back, &panes, fuse, s, &light);
+        let edge = (RESERVED * s).ceil();
+        let lid = Some((if top { edge } else { ch as f32 - edge }, top));
+        let light = Light { cursor: self.cursor, glow: self.glow.x, lid };
+        glass::draw(&mut self.canvas, &self.back, &panes, fuse, s, &light, &mut self.glass);
 
         if t > 0.4 {
             let a = smooth(0.6, 1.0, t);
@@ -2552,12 +2595,30 @@ impl Bar {
                     c.mask(&m, mid - m.w as f32 / 2.0, cy - m.h as f32 / 2.0, fg);
                 }
                 Hit::Battery => {
-                    let (p, charging) = self.stats.battery.unwrap_or_default();
-                    let col = if charging { Color(0.3, 0.86, 0.42, 1.0) } else if p <= 20 { Color(1.0, 0.33, 0.28, 1.0) } else { fg };
-                    let (w, h) = (27.0 * s, 13.0 * s);
-                    c.rrect(mid - w / 2.0, cy - h / 2.0, w, h, 4.5 * s, fg.a(0.28));
-                    c.rrect(mid - w / 2.0, cy - h / 2.0, (w * p as f32 / 100.0).max(5.0 * s), h, 4.5 * s, col);
-                    c.rrect(mid + w / 2.0 + 1.5 * s, cy - 2.5 * s, 2.0 * s, 5.0 * s, s, fg.a(0.4));
+                    let b = self.stats.battery.unwrap_or_default();
+                    let (fill, ink) = if b.plugged {
+                        (Color(0.16, 0.70, 0.32, 1.0), WHITE)
+                    } else if b.saver {
+                        (Color(0.80, 0.56, 0.02, 1.0), WHITE)
+                    } else if b.percent <= 20 {
+                        (Color(0.92, 0.22, 0.20, 1.0), WHITE)
+                    } else {
+                        // Soft enough for one colour of number to read on both
+                        // parts, and no solid white block on an OLED.
+                        (fg.a(0.40), fg)
+                    };
+                    let (w, h) = (34.0 * s, 17.0 * s);
+                    let (x, frac) = (mid - 1.5 * s - w / 2.0, b.percent as f32 / 100.0);
+                    c.gauge(x, cy - h / 2.0, w, h, 5.5 * s, frac, fill, fg.a(0.17));
+                    c.rrect(x + w + 1.2 * s, cy - 3.0 * s, 2.2 * s, 6.0 * s, 1.1 * s, if b.percent == 100 { fill } else { fg.a(0.35) });
+                    let m = self.text.get(&b.percent.to_string(), 11.5 * s, 700, 40.0 * s);
+                    let bolt = b.plugged.then(|| self.text.get("\u{26A1}\u{FE0E}", 9.0 * s, 400, 30.0 * s));
+                    let bw = bolt.as_ref().map_or(0.0, |b| b.w as f32 + 0.5 * s);
+                    let tx = x + (w - m.w as f32 - bw) / 2.0;
+                    c.mask_split(&m, tx, cy - m.h as f32 / 2.0, x + w * frac, ink, fg);
+                    if let Some(b) = bolt {
+                        c.mask_split(&b, tx + m.w as f32 + 0.5 * s, cy - b.h as f32 / 2.0, x + w * frac, ink, fg);
+                    }
                 }
                 Hit::Task => {
                     // Outer ring: CPU. Inner ring: memory.
@@ -2799,9 +2860,9 @@ impl Bar {
         f.extend((-h).to_le_bytes());
         f.extend([1, 0, 32, 0]);
         f.extend([0u8; 24]);
-        let sharp = &self.back.sharp;
-        for (p, b) in self.canvas.px().iter().zip(sharp) {
-            let (p, b) = (unpack(*p), unpack(*b));
+        for (i, p) in self.canvas.px().iter().enumerate() {
+            let (x, y) = (i as i32 % w, i as i32 / w);
+            let (p, b) = (unpack(*p), self.back.clear_at(x as f32 + 0.5, y as f32 + 0.5));
             let k = 1.0 - p[3] / 255.0;
             f.extend([2, 1, 0].map(|i| (p[i] + b[i] * k) as u8));
             f.push(255);
