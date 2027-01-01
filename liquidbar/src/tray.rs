@@ -94,6 +94,22 @@ unsafe fn raise(h: HWND) {
     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
 }
 
+/// Runs `f` with Explorer's taskbar first in line. Shell calls that hand over
+/// memory go wrong otherwise: they see a taskbar in our own process, pass a
+/// plain pointer, and Explorer cannot read that once we send it on.
+pub fn aside(f: impl FnOnce()) {
+    let h = STATE.with(|s| s.borrow().hwnd);
+    unsafe {
+        if let Some(h) = h {
+            let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+        }
+        f();
+        if let Some(h) = h {
+            raise(h);
+        }
+    }
+}
+
 /// Once a second: stay first in line, and drop icons of programs that died.
 pub fn tick() {
     unsafe {

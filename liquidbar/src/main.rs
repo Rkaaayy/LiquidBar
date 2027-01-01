@@ -8,6 +8,7 @@
 mod apps;
 mod audio;
 mod bar;
+mod battery;
 mod canvas;
 mod drop;
 mod glass;
@@ -56,7 +57,10 @@ static HWND_HUB: AtomicIsize = AtomicIsize::new(0);
 static TEST: AtomicBool = AtomicBool::new(false);
 /// LIQUIDBAR_TEST=nohdr shows the bar as on a display without HDR.
 pub fn pretend(what: &str) -> bool {
-    TEST.load(Relaxed) && std::env::var_os("LIQUIDBAR_TEST").is_some_and(|v| v == what)
+    test_value().is_some_and(|v| v == what)
+}
+pub fn test_value() -> Option<String> {
+    TEST.load(Relaxed).then(|| std::env::var("LIQUIDBAR_TEST").ok()).flatten()
 }
 static MSG_SHELL: AtomicU32 = AtomicU32::new(0);
 static MSG_TASKBAR: AtomicU32 = AtomicU32::new(0);
@@ -358,6 +362,7 @@ fn main() {
             if second.elapsed() >= Duration::from_secs(1) {
                 second = Instant::now();
                 tray::tick();
+                bars.iter_mut().for_each(|b| b.0.keep_space());
                 update::tick(auto(&bars));
                 if timer::rings() {
                     sys::alarm();

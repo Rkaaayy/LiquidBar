@@ -190,7 +190,21 @@ impl Canvas {
         });
     }
 
+    /// A pill filled up to `frac` from the left, cut straight there.
+    pub fn gauge(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, frac: f32, on: Color, off: Color) {
+        let (cx, cy, end) = (x + w / 2.0, y + h / 2.0, x + w * frac);
+        let pill = |px: f32, py: f32| (0.5 - sd_rrect(px - cx, py - cy, w / 2.0, h / 2.0, r)).clamp(0.0, 1.0);
+        self.shade(x, y, w, h, off, |px, py| pill(px, py) * (px - end + 0.5).clamp(0.0, 1.0));
+        self.shade(x, y, w, h, on, |px, py| pill(px, py) * (end - px + 0.5).clamp(0.0, 1.0));
+    }
+
     pub fn mask(&mut self, m: &Mask, x: f32, y: f32, c: Color) {
+        self.mask_split(m, x, y, 0.0, c, c);
+    }
+
+    /// Text in one colour left of `at` and another right of it.
+    pub fn mask_split(&mut self, m: &Mask, x: f32, y: f32, at: f32, left: Color, c: Color) {
+        let at = at.round() as i32;
         let (x, y) = (x.round() as i32, y.round() as i32);
         let (cw, [c0, c1]) = (self.w, self.clip);
         for my in 0..m.h {
@@ -202,6 +216,7 @@ impl Canvas {
                 let xx = x + mx;
                 let a = m.a[(my * m.w + mx) as usize];
                 if a > 0 && xx >= 0 && xx < cw {
+                    let c = if xx < at { left } else { c };
                     Self::blend(&mut self.px()[(yy * cw + xx) as usize], c, a as f32 / 255.0);
                 }
             }
