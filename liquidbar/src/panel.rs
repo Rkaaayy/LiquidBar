@@ -1068,6 +1068,7 @@ fn page(tab: u8, info: &Info) -> Vec<Row> {
             sw("Show desktop", "", Opt::Desktop),
             sw("Now playing", "", Opt::Island),
             sw("Now playing: any app with sound", "Also those that don't tell Windows what they play", Opt::AnySound),
+            sw("Mic, camera and location alerts", "A glowing icon while an app uses them", Opt::Alerts),
             Head("Clock"),
             sw("Clock", "", Opt::Clock),
             sw("Seconds", "", Opt::Seconds),

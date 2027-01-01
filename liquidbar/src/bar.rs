@@ -4,6 +4,7 @@ use crate::glass::{self, Backdrop, Light, Pane};
 use crate::media::{self, Cmd, Now};
 use crate::sys::{self, Config, Stats};
 use crate::panel::{Act, Entry, Icon, Info, Panel, View};
+use crate::sensors::{self, Use};
 use crate::shelf::Shelf;
 use crate::work::{Job, Reply, Worker};
 use crate::opts::{self, Opt};
@@ -29,6 +30,7 @@ pub enum Event {
     Volume,
     Device,
     Media,
+    Sensors,
     Display,
     Wallpaper,
     ExplorerRestarted,
@@ -92,6 +94,8 @@ enum Hit {
     Play,
     Next,
     Seek,
+    /// Camera, microphone or location in use, beside the player.
+    Alert,
 }
 
 /// Damped spring: position, velocity, target.
@@ -186,6 +190,14 @@ pub struct Bar {
     paused_at: Option<Instant>,
     /// What played was closed, not paused: nothing to wait for.
     gone: bool,
+    /// Cameras, microphones and location in use, and what was shown last.
+    uses: Vec<Use>,
+    shown: Vec<Use>,
+    /// The pill is there for them alone, not for music.
+    solo: bool,
+    /// How much of the pill is about them, and the flash of a new one.
+    alert: Spring,
+    flare: Spring,
     cfg: Config,
     /// The stock taskbar on this monitor is hidden by us.
     held: bool,
@@ -398,6 +410,11 @@ impl Bar {
             rise: Spring { x: 0.0, v: 0.0, t: 1.0 },
             present: Spring::default(),
             expand: Spring::default(),
+            uses: if live { sensors::current() } else { vec![] },
+            shown: if live { sensors::current() } else { vec![] },
+            solo: false,
+            alert: Spring::default(),
+            flare: Spring::default(),
             vol: Spring::default(),
             muted: false,
             grip: Spring::default(),
@@ -995,6 +1012,17 @@ impl Bar {
                 }
                 self.dirty = true;
             }
+            Event::Sensors => {
+                let new = sensors::current();
+                if new.iter().any(|u| !self.uses.contains(u)) {
+                    self.flare.x = 1.0;
+                }
+                if !new.is_empty() {
+                    self.shown = new.clone();
+                }
+                self.uses = new;
+                self.dirty = true;
+            }
             Event::Display => self.place(),
             Event::Wallpaper => self.load_backdrop(),
             Event::ExplorerRestarted => {
@@ -1091,6 +1119,8 @@ impl Bar {
                     send(Cmd::Seek(t));
                 }
             }
+            Hit::Alert => self.alert_settings(),
+            Hit::Island if self.solo => self.alert_settings(),
             Hit::Island => {
                 // Jump to whichever app is playing.
                 if let Some(n) = &self.now {
@@ -1103,6 +1133,13 @@ impl Bar {
                 }
             }
             Hit::Slider | Hit::None => {}
+        }
+    }
+
+    /// Windows' page for turning that access off.
+    fn alert_settings(&self) {
+        if let Some(k) = sensors::kinds(&self.shown).first() {
+            apps::launch(k.settings());
         }
     }
 
@@ -1203,8 +1240,8 @@ impl Bar {
         self.mag.t = (matches!(over, Hit::Dock(_)) && !busy) as i32 as f32;
         self.glow.t = self.cursor.is_some() as i32 as f32;
         self.grip.t = if self.pressed == Hit::Slider { 1.0 } else if over == Hit::Slider { 0.45 } else { 0.0 };
-        let island = matches!(over, Hit::Island | Hit::Prev | Hit::Play | Hit::Next | Hit::Seek);
-        self.expand.t = island as i32 as f32;
+        let island = matches!(over, Hit::Island | Hit::Prev | Hit::Play | Hit::Next | Hit::Seek | Hit::Alert);
+        self.expand.t = (island && !self.solo) as i32 as f32;
         let tip = match over {
             Hit::Dock(i) => {
                 let it = &self.items[i];
@@ -1244,6 +1281,11 @@ impl Bar {
                 None => "Timer".into(),
             },
             Hit::Rest => "Rest this screen".into(),
+            Hit::Alert | Hit::Island if over == Hit::Alert || self.solo => sensors::kinds(&self.shown)
+                .iter()
+                .map(|k| format!("{}: {}", k.name(), sensors::names(&self.shown.iter().filter(|u| u.kind == *k).cloned().collect::<Vec<_>>())))
+                .collect::<Vec<_>>()
+                .join("  ·  "),
             Hit::TaskView => "Task view".into(),
             Hit::Widgets => "Widgets".into(),
             Hit::Speed => "Network speed  ·  click for data usage".into(),
@@ -2055,7 +2097,18 @@ impl Bar {
         if !show && self.present.t > 0.0 && self.expand.t > 0.0 {
             self.expand.t = 0.0;
         }
-        self.present.t = show as i32 as f32;
+        let using = !self.uses.is_empty() && self.cfg.opts.on(Opt::Alerts);
+        self.present.t = (show || using) as i32 as f32;
+        if show || using {
+            self.solo = !show;
+            if self.solo {
+                self.expand.t = 0.0;
+            }
+            self.alert.t = self.solo as i32 as f32;
+            if self.present.x < 0.05 {
+                self.alert = Spring::at(self.alert.t);
+            }
+        }
 
         // After a sleep the first step must not leap ahead.
         dt = dt.min(0.020);
@@ -2071,6 +2124,8 @@ impl Bar {
             (&mut self.rise, 130.0, 17.0),
             (&mut self.present, 210.0, 21.0),
             (&mut self.expand, 300.0, 27.0),
+            (&mut self.alert, 260.0, 30.0),
+            (&mut self.flare, 7.0, 5.3),
             (&mut self.vol, 700.0, 48.0),
             (&mut self.dim, 60.0, 15.0),
             (&mut self.grip, 420.0, 26.0),
@@ -2336,7 +2391,9 @@ impl Bar {
 
         // The island starts as a bead inside the dock and swells outwards.
         let (p, e) = (self.present.x.max(0.0), self.expand.x.max(0.0));
-        let iw = lerp(lerp(26.0, 226.0, p), 348.0, e) * s;
+        let n = sensors::kinds(&self.shown).len();
+        let compact = 26.0 + 28.0 * n.max(1) as f32;
+        let iw = lerp(lerp(26.0, lerp(226.0, compact, self.alert.x), p), 348.0, e) * s;
         let ih = lerp(lerp(26.0, 54.0, p), 150.0, e) * s;
         let bottom = pill_y + pill_h - (54.0 * s - lerp(26.0, 54.0, p.min(1.0)) * s) / 2.0;
         let right = dock.x - 10.0 * s + (1.0 - p) * 60.0 * s;
@@ -2346,7 +2403,10 @@ impl Bar {
         let island = Rc4 { x: ix, y: iy, w: iw, h: ih };
         if p > 0.5 {
             widgets.push((Hit::Island, island));
-            if e > 0.6 {
+            if e > 0.6 && !self.solo {
+                if self.using() {
+                    widgets.push((Hit::Alert, Rc4 { x: island.x + 14.0 * s, y: island.y + 108.0 * s, w: (25.0 * n as f32 + 5.0) * s, h: 34.0 * s }));
+                }
                 let (cx, y) = (island.x + iw / 2.0, island.y + 108.0 * s);
                 let b = |dx: f32, w: f32| Rc4 { x: cx + (dx - w / 2.0) * s, y, w: w * s, h: 34.0 * s };
                 widgets.push((Hit::Play, b(0.0, 44.0)));
@@ -2398,6 +2458,13 @@ impl Bar {
         let tw = label.w as f32 + 26.0 * s;
         let top = self.top();
         let tip_y = if top { self.lay.pill_y + self.lay.pill_h + 34.0 * s } else { self.lay.pill_y - 34.0 * s };
+        // Clear of the opened player.
+        let tip_y = match over {
+            Hit::Alert if self.solo => tip_y,
+            Hit::Alert if top => self.lay.island.y + self.lay.island.h + 24.0 * s,
+            Hit::Alert => self.lay.island.y - 24.0 * s,
+            _ => tip_y,
+        };
         let tx = self.tip_x.clamp(tw / 2.0 + 4.0, (self.canvas.w as f32 - tw / 2.0 - 4.0).max(tw / 2.0 + 4.0));
         if t > 0.05 {
             let (w, h) = (tw * lerp(0.5, 1.0, t), 29.0 * s * t);
@@ -2437,6 +2504,7 @@ impl Bar {
         self.eq_rect = [0; 4];
         if p > 0.6 {
             self.paint_island(over);
+            self.paint_alert();
         }
         if auto {
             // All but invisible, so the screen edge can feel the mouse.
@@ -2669,7 +2737,11 @@ impl Bar {
         let s = self.s;
         let r = self.lay.island;
         let e = self.expand.x.clamp(0.0, 1.0);
-        let vis = smooth(0.72, 0.98, self.present.x);
+        let vis = smooth(0.72, 0.98, self.present.x) * (1.0 - smooth(0.0, 0.6, self.alert.x));
+        if vis < 0.01 {
+            return;
+        }
+        let dots = if self.using() { sensors::kinds(&self.shown) } else { vec![] };
         let (small, big) = (vis * (1.0 - smooth(0.0, 0.35, e)), vis * smooth(0.55, 0.95, e));
 
         let art = lerp(38.0, 58.0, e) * s;
@@ -2685,7 +2757,7 @@ impl Bar {
         }
         let tx = ax + art + 11.0 * s;
         for (a, size, sub, maxw, mid) in [
-            (small, 12.5, 11.0, 226.0 - 58.0 - 44.0, r.y + 27.0 * s),
+            (small, 12.5, 11.0, 226.0 - 58.0 - if dots.is_empty() { 44.0 } else { 48.0 + 21.0 * dots.len() as f32 }, r.y + 27.0 * s),
             (big, 15.0, 12.5, 348.0 - 85.0 - 52.0, r.y + 45.0 * s),
         ] {
             if a <= 0.01 {
@@ -2737,6 +2809,16 @@ impl Bar {
             }
         }
 
+        for (i, k) in dots.iter().enumerate() {
+            let back = (dots.len() - 1 - i) as f32;
+            if small > 0.01 {
+                self.lamp(*k, r.x + r.w - (53.0 + 21.0 * back) * s, r.y + 27.0 * s, 13.0, small);
+            }
+            if big > 0.01 {
+                self.lamp(*k, r.x + (29.0 + 25.0 * i as f32) * s, r.y + 125.0 * s, 15.0, big);
+            }
+        }
+
         // Keep what is under the equaliser so it can animate on its own.
         let (ew, eh) = (24.0 * s, 24.0 * s);
         let (ex, ey) = (r.x + r.w - lerp(17.0, 20.0, e) * s - ew, r.y + lerp(15.0, 33.0, e) * s);
@@ -2745,6 +2827,40 @@ impl Bar {
             self.canvas.copy_out(q, &mut self.eq_under);
             self.eq_rect = q;
             self.paint_eq(vis);
+            if self.alert.x > 0.0 {
+                self.eq_rect = [0; 4]; // it only moves once it has the place to itself
+            }
+        }
+    }
+
+    fn using(&self) -> bool {
+        !self.uses.is_empty() && self.cfg.opts.on(Opt::Alerts)
+    }
+
+    /// A symbol in its own colour with a soft light around it.
+    fn lamp(&mut self, k: sensors::Kind, x: f32, y: f32, size: f32, a: f32) {
+        let s = self.s;
+        let [r, g, b] = k.colour();
+        let power = a * (0.055 + 0.10 * self.flare.x.clamp(0.0, 1.0));
+        for i in 1..=7 {
+            let d = size * (0.5 + 0.28 * i as f32) * s;
+            self.canvas.rrect(x - d / 2.0, y - d / 2.0, d, d, d / 2.0, Color(r, g, b, power));
+        }
+        let m = self.text.icon(k.glyph(), size * s);
+        self.canvas.mask(&m, x - m.w as f32 / 2.0, y - m.h as f32 / 2.0, Color(r, g, b, a));
+    }
+
+    /// Without music the pill holds nothing but the symbols.
+    fn paint_alert(&mut self) {
+        let vis = smooth(0.72, 0.98, self.present.x) * smooth(0.4, 1.0, self.alert.x);
+        if vis < 0.01 {
+            return;
+        }
+        let (s, r) = (self.s, self.lay.island);
+        let kinds = sensors::kinds(&self.shown);
+        for (i, k) in kinds.iter().enumerate() {
+            let dx = (i as f32 - (kinds.len() - 1) as f32 / 2.0) * 28.0 * s;
+            self.lamp(*k, r.x + r.w / 2.0 + dx, r.y + r.h / 2.0, 19.0, vis);
         }
     }
 
@@ -2810,7 +2926,8 @@ impl Bar {
 
     // ---- offline rendering, for checking the look without a window --------
 
-    /// `hover`: "", "dock:N", "volume", "task", "island" or "budding".
+    /// `hover`: "", "dock:N", "volume", "task", "island" or "budding"; or
+    /// "using" and "symbols" for a microphone and camera in use.
     pub fn snapshot(&mut self, out: &str, hover: &str, music: bool) {
         self.motion = true;
         if music {
@@ -2832,6 +2949,10 @@ impl Bar {
             });
             self.eq = [0.4, 0.8, 1.0, 0.65, 0.35];
         }
+        if matches!(hover, "using" | "symbols") {
+            self.uses = [sensors::Kind::Mic, sensors::Kind::Camera].map(|kind| Use { kind, app: "Zoom".into() }).into();
+            self.shown = self.uses.clone();
+        }
         self.rise = Spring::at(1.0);
         let steps = if hover == "budding" { 13 } else { 260 };
         for i in 0..steps {
@@ -2846,6 +2967,7 @@ impl Bar {
                         "volume" => mid(Hit::Slider),
                         "task" => mid(Hit::Task),
                         "island" => mid(Hit::Island),
+                        "symbols" => mid(Hit::Alert).or(mid(Hit::Island)),
                         _ => None,
                     },
                 };
