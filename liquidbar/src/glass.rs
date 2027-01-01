@@ -473,7 +473,14 @@ fn draw_pane(c: &mut Canvas, bd: &Backdrop, p: &Pane, s: f32, light: &Light, mem
         }
         if v1 > v0 {
             let o = i * plate.w as usize;
-            row[v0 as usize..v1 as usize].copy_from_slice(&plate.px[o + (v0 - plate.x) as usize..o + (v1 - plate.x) as usize]);
+            let from = &plate.px[o + (v0 - plate.x) as usize..o + (v1 - plate.x) as usize];
+            let to = &mut row[v0 as usize..v1 as usize];
+            if mid.cov > 0.0 {
+                to.copy_from_slice(from);
+            } else {
+                // Only shadow: it must not dim glass it happens to touch.
+                to.iter_mut().zip(from).filter(|(d, v)| **v >> 24 > **d >> 24).for_each(|(d, v)| *d = *v);
+            }
         }
         let Some((l, (a, b))) = lamp.as_ref().zip(lit) else { continue };
         let up = l.fall(y as f32 + 0.5 - l.y) * l.power / (1.0 - mid.sheen);

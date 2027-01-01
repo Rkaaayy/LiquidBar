@@ -10,6 +10,7 @@ A small liquid-glass taskbar for Windows 11, in Rust. Painted on the CPU, no web
 | Right-click an app | Its recent files and tasks, pin, close |
 | Island | Appears while something plays. Apps that don't tell Windows what they play are found by their sound: those show the window title and a mute button only. Hover for progress, previous / play / next; click it to jump to the player |
 | Volume | Drag, or scroll anywhere on the bar. Click the speaker to mute or unmute, and to pick the output, microphone and volume per app |
+| Privacy alerts | A small glowing icon while an app uses your microphone, camera or location. Hover to see which app, click for Windows' privacy settings |
 | Battery | On laptops: the percentage, green while plugged in, yellow with energy saver, red at 20% or less. Hover for the time left, or the time until it is full |
 | Network (Win+A) | Quick Settings: Wi-Fi, Bluetooth, dark mode, volume, brightness. **Networks** joins a Wi-Fi network, **Sound** picks the output and microphone |
 | Arrow and small icons | System tray. Icons you set to always show in Windows sit on the bar, the rest are behind the arrow. Left and right click work as usual |
@@ -88,4 +89,4 @@ If linking fails with error 1104 the folder path is too long; move the project o
 
 `main.rs` windows and loop, `bar.rs` layout, input and painting, `panel.rs` the pop-up panels, `keys.rs` the Windows key,
 `opts.rs` the settings, `jump.rs` recent files and tasks, `tray.rs` tray icons, `wifi.rs` networks, `hdr.rs` HDR, `audio.rs` volume and devices, `work.rs` background jobs and clipboard, `drop.rs` dragged files, `timer.rs` the countdown, `update.rs` new versions, `battery.rs` the battery, `rest.rs` the black screen, `glass.rs` the material, `glow.rs` the light under a press, `canvas.rs` and `text.rs` drawing,
-`apps.rs` windows and icons, `media.rs` now playing, `sys.rs` taskbar, stats and settings, `wic.rs` images.
+`apps.rs` windows and icons, `shelf.rs` Start icons kept ready, `sensors.rs` microphone, camera and location use, `media.rs` now playing, `sys.rs` taskbar, stats and settings, `wic.rs` images.

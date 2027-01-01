@@ -128,6 +128,8 @@ pub struct Info {
     pub apps: Vec<App>,
     pub start: Vec<String>,
     pub icons: HashMap<String, Option<Mips>>,
+    /// Icons kept ready on disk, while Start is open.
+    pub shelf: Option<crate::shelf::Shelf>,
     /// Icons the last paint wanted and did not have.
     pub missing: Vec<String>,
     /// Already asked for.
@@ -236,6 +238,11 @@ impl Ui<'_> {
 }
 
 fn image(ui: &mut Ui, info: &mut Info, key: &str, x: f32, y: f32, size: f32) {
+    if !info.icons.contains_key(key) {
+        if let Some(m) = info.shelf.as_ref().and_then(|s| s.get(key)) {
+            info.icons.insert(key.into(), m);
+        }
+    }
     match info.icons.get(key) {
         Some(Some(m)) => ui.c.image(m, x, y, size, 0.0, 1.0),
         Some(None) => ui.glyph(x + size / 2.0, y + size / 2.0, '\u{ECAA}', size / ui.s * 0.7, WHITE.a(0.7)),
@@ -414,6 +421,7 @@ impl Panel {
             self.canvas = Canvas::new(1, 1);
             (self.glass, self.full) = (vec![], vec![]);
             info.icons.clear();
+            info.shelf = None;
             info.pending.clear();
             info.notes = None;
             info.clips = None;
@@ -1060,6 +1068,7 @@ fn page(tab: u8, info: &Info) -> Vec<Row> {
             sw("Show desktop", "", Opt::Desktop),
             sw("Now playing", "", Opt::Island),
             sw("Now playing: any app with sound", "Also those that don't tell Windows what they play", Opt::AnySound),
+            sw("Mic, camera and location alerts", "A glowing icon while an app uses them", Opt::Alerts),
             Head("Clock"),
             sw("Clock", "", Opt::Clock),
             sw("Seconds", "", Opt::Seconds),

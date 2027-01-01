@@ -612,6 +612,11 @@ fn cfg_path() -> PathBuf {
     PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("LiquidBar").join(format!("{n}.cfg"))
 }
 
+/// Where Start's icons are kept ready.
+pub fn icon_file() -> PathBuf {
+    cfg_path().with_extension("icons")
+}
+
 /// Up to version 1.0.3 the file was beside the program: this copy, or the one
 /// that starts with Windows.
 fn old_cfg() -> Option<String> {

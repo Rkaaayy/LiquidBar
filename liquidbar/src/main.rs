@@ -20,6 +20,8 @@ mod media;
 mod opts;
 mod panel;
 mod rest;
+mod sensors;
+mod shelf;
 mod sys;
 mod text;
 mod timer;
@@ -47,6 +49,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub const WM_VOLUME: u32 = WM_APP + 1;
 pub const WM_DEVICE: u32 = WM_APP + 2;
 pub const WM_MEDIA: u32 = WM_APP + 3;
+pub const WM_SENSORS: u32 = WM_APP + 20;
 pub const WM_WORK: u32 = WM_APP + 4;
 /// The Windows key was used: 0 alone, else the key pressed with it.
 pub const WM_KEYS: u32 = WM_APP + 5;
@@ -227,6 +230,7 @@ unsafe fn hub_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_VOLUME => push(Event::Volume),
         WM_DEVICE => push(Event::Device),
         WM_MEDIA => push(Event::Media),
+        WM_SENSORS => push(Event::Sensors),
         WM_WORK => push(Event::Work),
         WM_KEYS => queue_cursor(match wp.0 {
             0 => Event::StartKey,
@@ -260,6 +264,10 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if has("--guard") {
             sys::guard(&args[1..].iter().filter_map(|a| a.parse().ok()).collect::<Vec<_>>());
+            return;
+        }
+        if args.first().is_some_and(|a| a == shelf::ARG) {
+            shelf::update(args[1..].to_vec());
             return;
         }
         if has("--quit") {
@@ -308,6 +316,10 @@ fn main() {
 
         bar::MAY_REPLACE.store(!has("--keep-taskbar"), Relaxed);
         let mut bars = build(inst);
+        if let Some(b) = bars.first().filter(|_| shelf::Shelf::load().is_none_or(|s| s.old)) {
+            shelf::refresh(b.0.info.start.clone(), Duration::from_secs(10));
+        }
+        sensors::start();
         let _hook = keys::Hook::new();
         let timer = CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0).unwrap_or_default();
         let mut last = Instant::now();
