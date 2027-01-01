@@ -20,6 +20,7 @@ mod media;
 mod opts;
 mod panel;
 mod rest;
+mod shelf;
 mod sys;
 mod text;
 mod timer;
@@ -262,6 +263,10 @@ fn main() {
             sys::guard(&args[1..].iter().filter_map(|a| a.parse().ok()).collect::<Vec<_>>());
             return;
         }
+        if args.first().is_some_and(|a| a == shelf::ARG) {
+            shelf::update(args[1..].to_vec());
+            return;
+        }
         if has("--quit") {
             if let Some(h) = sys::find_bar() {
                 let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -308,6 +313,9 @@ fn main() {
 
         bar::MAY_REPLACE.store(!has("--keep-taskbar"), Relaxed);
         let mut bars = build(inst);
+        if let Some(b) = bars.first().filter(|_| shelf::Shelf::load().is_none_or(|s| s.old)) {
+            shelf::refresh(b.0.info.start.clone(), Duration::from_secs(10));
+        }
         let _hook = keys::Hook::new();
         let timer = CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0).unwrap_or_default();
         let mut last = Instant::now();

@@ -4,6 +4,7 @@ use crate::glass::{self, Backdrop, Light, Pane};
 use crate::media::{self, Cmd, Now};
 use crate::sys::{self, Config, Stats};
 use crate::panel::{Act, Entry, Icon, Info, Panel, View};
+use crate::shelf::Shelf;
 use crate::work::{Job, Reply, Worker};
 use crate::opts::{self, Opt};
 use crate::{apps, audio, audio::Audio, jump, keys, queue_all, glow, rest, text::Text, timer, tray, wic};
@@ -261,7 +262,7 @@ pub struct Bar {
     white: f32,
 
     panel: Panel,
-    info: Info,
+    pub info: Info,
     work: Option<Worker>,
     /// The app whose menu is open.
     menu_for: apps::Ident,
@@ -1321,6 +1322,10 @@ impl Bar {
         let mid = |h: Hit| self.lay.widgets.iter().find(|w| w.0 == h).map_or(0.0, |w| w.1.x + w.1.w / 2.0);
         match key {
             "start" => {
+                self.info.shelf = Shelf::load();
+                if let (true, Some(s)) = (self.info.apps.is_empty(), &mut self.info.shelf) {
+                    self.info.apps = std::mem::take(&mut s.apps);
+                }
                 self.job(Job::Apps);
                 self.open(View::Start, key, self.items[0].x, 10.0);
             }
@@ -1481,6 +1486,11 @@ impl Bar {
                 Reply::Apps(a) => {
                     if !a.is_empty() {
                         self.info.apps = a;
+                        // Installed something, or a day has passed?
+                        let i = &self.info;
+                        if self.panel.is_open() && !i.shelf.as_ref().is_some_and(|s| !s.old && i.apps.iter().all(|a| s.has(&a.target))) {
+                            crate::shelf::refresh(i.start.clone(), Duration::from_secs(3));
+                        }
                     }
                 }
                 Reply::Icon(k, m) => {

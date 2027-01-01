@@ -88,4 +88,4 @@ If linking fails with error 1104 the folder path is too long; move the project o
 
 `main.rs` windows and loop, `bar.rs` layout, input and painting, `panel.rs` the pop-up panels, `keys.rs` the Windows key,
 `opts.rs` the settings, `jump.rs` recent files and tasks, `tray.rs` tray icons, `wifi.rs` networks, `hdr.rs` HDR, `audio.rs` volume and devices, `work.rs` background jobs and clipboard, `drop.rs` dragged files, `timer.rs` the countdown, `update.rs` new versions, `battery.rs` the battery, `rest.rs` the black screen, `glass.rs` the material, `glow.rs` the light under a press, `canvas.rs` and `text.rs` drawing,
-`apps.rs` windows and icons, `media.rs` now playing, `sys.rs` taskbar, stats and settings, `wic.rs` images.
+`apps.rs` windows and icons, `shelf.rs` Start icons kept ready, `media.rs` now playing, `sys.rs` taskbar, stats and settings, `wic.rs` images.

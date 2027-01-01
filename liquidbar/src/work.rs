@@ -275,7 +275,7 @@ unsafe fn take(p: PWSTR) -> String {
     s
 }
 
-unsafe fn all_apps() -> Result<Vec<App>> {
+pub unsafe fn all_apps() -> Result<Vec<App>> {
     let w = crate::text::wide("shell:AppsFolder");
     let f: IShellItem = SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None)?;
     let e: IEnumShellItems = f.BindToHandler(None, &BHID_EnumItems)?;
